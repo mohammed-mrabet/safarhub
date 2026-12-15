@@ -56,9 +56,7 @@ final class AvailabilityQuery
 
         $results = [];
         foreach ($qb->getQuery()->getResult() as $row) {
-            if ($row[0] instanceof RoomType) {
-                $results[] = ['roomType' => $row[0], 'free' => (int) $row['free'], 'total' => (int) $row['total']];
-            }
+            $results[] = ['roomType' => $row[0], 'free' => (int) $row['free'], 'total' => (int) $row['total']];
         }
 
         return $results;

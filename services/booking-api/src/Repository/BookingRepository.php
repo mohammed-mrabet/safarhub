@@ -37,7 +37,7 @@ class BookingRepository extends ServiceEntityRepository
 
         $ids = [];
         foreach ($rows as $row) {
-            $ids[] = $row['id'] instanceof \Symfony\Component\Uid\Uuid ? $row['id']->toRfc4122() : (string) $row['id'];
+            $ids[] = $row['id']->toRfc4122();
         }
 
         return $ids;
