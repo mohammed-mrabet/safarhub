@@ -30,11 +30,14 @@ export function middleware(request: NextRequest) {
   const dev = process.env.NODE_ENV !== 'production';
   const csp = [
     "default-src 'self'",
-    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic'${dev ? " 'unsafe-eval'" : ''}`,
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' https://js.stripe.com${dev ? " 'unsafe-eval'" : ''}`,
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' data:",
+    // Stripe Elements (test mode): its script, its iframes and its API. Scripts it loads
+    // are allowed through 'strict-dynamic'; the host is listed for older browsers.
+    "img-src 'self' data: https://*.stripe.com",
     "font-src 'self'",
-    "connect-src 'self'",
+    "connect-src 'self' https://api.stripe.com",
+    "frame-src https://js.stripe.com https://hooks.stripe.com",
     "form-action 'self'",
     "frame-ancestors 'none'",
     "base-uri 'self'",

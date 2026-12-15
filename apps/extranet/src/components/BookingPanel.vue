@@ -14,6 +14,20 @@ const reason = ref('');
 const error = ref('');
 const busy = ref(false);
 
+async function invoice() {
+  error.value = '';
+  try {
+    const url = URL.createObjectURL(await api.blob(`/api/partner/bookings/${current.value.id}/invoice`));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `facture-${current.value.reference}.pdf` });
+    document.body.append(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10_000);
+  } catch (e) {
+    error.value = e instanceof ApiError ? e.message : 'Erreur réseau';
+  }
+}
+
 async function apply(transition: Transition) {
   if (transition === 'cancel' && !reason.value.trim()) {
     error.value = 'Indiquez un motif : il est envoyé au voyageur.';
@@ -44,6 +58,7 @@ async function apply(transition: Transition) {
         <StatusBadge :status="current.status" />
         <span class="spacer" />
         <strong>{{ money(current.total) }}</strong>
+        <button v-if="current.paidAt" class="btn sm" @click="invoice">Facture PDF</button>
       </div>
       <div class="grid-2">
         <div class="stack info">
@@ -56,7 +71,7 @@ async function apply(transition: Transition) {
           <div><span class="muted small">Client</span><div>{{ current.guest.name }}</div></div>
           <div><span class="muted small">Contact</span><div><a :href="`mailto:${current.guest.email}`">{{ current.guest.email }}</a><span v-if="current.guest.phone"> · {{ current.guest.phone }}</span></div></div>
           <div v-if="current.specialRequests"><span class="muted small">Demandes</span><div class="requests">{{ current.specialRequests }}</div></div>
-          <div><span class="muted small">Détail du prix</span><div>{{ money(current.subtotal) }} + taxe de séjour {{ money(current.touristTax) }}</div></div>
+          <div><span class="muted small">Détail du prix</span><div>{{ money(current.subtotal) }}<span v-if="current.discount"> − {{ money(current.discount) }} ({{ current.promoCode }})</span> + taxe de séjour {{ money(current.touristTax) }}</div></div>
           <div v-if="current.refundAmount !== null"><span class="muted small">Remboursé</span><div>{{ money(current.refundAmount) }}<span v-if="current.cancelReason" class="muted"> — {{ current.cancelReason }}</span></div></div>
         </div>
       </div>

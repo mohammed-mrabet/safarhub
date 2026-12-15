@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CityArt } from '@/components/CityArt';
+import { Reviews } from '@/components/Reviews';
 import { catalog } from '@/lib/api';
 import { colon, isLocale, Locale, t } from '@/lib/i18n';
 import { pricer } from '@/lib/prefs';
@@ -56,6 +57,8 @@ export default async function ExcursionPage({ params }: Props) {
               </li>
             ))}
           </ul>
+
+          <Reviews locale={locale} block={excursion.reviews} />
         </article>
       </div>
     </div>

@@ -1,0 +1,54 @@
+# Partner extranet (Vue.js, static files + nginx proxy to the gateway and notifications).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: extranet
+  labels: { app: extranet, app.kubernetes.io/component: frontend }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: extranet } }
+  template:
+    metadata:
+      labels: { app: extranet }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: extranet
+          image: safarhub-extranet:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8080 }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 20m, memory: 32Mi }
+            limits: { cpu: 200m, memory: 64Mi }
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /, port: 8080 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: extranet
+  labels: { app: extranet }
+spec:
+  selector: { app: extranet }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

@@ -1,0 +1,86 @@
+# Payments (simulated provider or Stripe test mode). One replica: its outbox relay runs in-process.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: payments
+  labels: { app: payments, app.kubernetes.io/component: payments }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: payments } }
+  template:
+    metadata:
+      labels: { app: payments }
+      annotations:
+        # Scraped by a Prometheus in the "monitoring" namespace (allowed by the NetworkPolicies).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9464"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: payments
+          image: safarhub-payments:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 3004 }
+            - { name: metrics, containerPort: 9464 }
+          env:
+            # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+            - name: PAYMENTS_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: PAYMENTS_DB_PASSWORD } }
+            - name: PAYMENTS_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: PAYMENTS_CLIENT_SECRET } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_PASSWORD } }
+            - name: STRIPE_SECRET_KEY
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: STRIPE_SECRET_KEY, optional: true } }
+            - name: STRIPE_PUBLISHABLE_KEY
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: STRIPE_PUBLISHABLE_KEY, optional: true } }
+            - name: STRIPE_WEBHOOK_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: STRIPE_WEBHOOK_SECRET, optional: true } }
+            - { name: NODE_ENV, value: "production" }
+            - { name: GATEWAY_URL, value: "http://gateway:3000" }
+            - { name: BOOKING_API_URL, value: "http://booking-api:8000" }
+            # simulated (no account needed) or stripe (test keys in the secret; egress to api.stripe.com required)
+            - { name: PAYMENT_PROVIDER, value: "simulated" }
+            - name: DATABASE_URL
+              value: postgres://payments:$(PAYMENTS_DB_PASSWORD)@postgres:5432/payments
+            - name: AMQP_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 3004 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 3004 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: payments
+  labels: { app: payments }
+spec:
+  selector: { app: payments }
+  ports:
+    - { name: http, port: 3004, targetPort: http }
+    - { name: metrics, port: 9464, targetPort: metrics }

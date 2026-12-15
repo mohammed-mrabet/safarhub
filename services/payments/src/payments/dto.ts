@@ -31,3 +31,8 @@ export class PayDto {
   @Type(() => CardDto)
   card: CardDto;
 }
+
+export class IntentDto {
+  @IsUUID()
+  bookingId: string;
+}

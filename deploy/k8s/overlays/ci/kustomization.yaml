@@ -1,0 +1,18 @@
+# CI / local cluster (kind): images loaded into the cluster, secrets from ../../../../.env
+#   ./deploy/k8s/make-secrets.sh && kubectl apply -k deploy/k8s/overlays/ci
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base]
+secretGenerator:
+  - name: safarhub-secrets
+    namespace: safarhub
+    envs: [secrets.env]
+generatorOptions:
+  disableNameSuffixHash: true
+patches:
+  # Allows app:demo:seed (fictitious data) on this throwaway cluster. Never in production.
+  - target: { kind: Deployment, name: booking-api }
+    patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value: { name: SAFARHUB_DEMO, value: "1" }

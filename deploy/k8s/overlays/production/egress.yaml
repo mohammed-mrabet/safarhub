@@ -1,0 +1,39 @@
+# Outbound traffic, closed by default in production: a compromised pod cannot
+# exfiltrate data or download tools. Adjust the CIDR to your managed services.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-egress, namespace: safarhub }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    # DNS
+    - to: [{ namespaceSelector: {}, podSelector: { matchLabels: { k8s-app: kube-dns } } }]
+      ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }]
+    # Other SafarHub pods (each one still filtered by its own ingress policy)
+    - to: [{ podSelector: {} }]
+    # Managed PostgreSQL and RabbitMQ (example private range)
+    - to: [{ ipBlock: { cidr: 10.20.0.0/16 } }]
+      ports: [{ port: 5432 }, { port: 5671 }, { port: 5672 }]
+---
+# Only the payments service talks to Stripe (HTTPS)...
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: payments-to-stripe, namespace: safarhub }
+spec:
+  podSelector: { matchLabels: { app: payments } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } }]
+      ports: [{ port: 443 }]
+---
+# ...and only the notifications service to the SMTP relay.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: notifications-to-smtp, namespace: safarhub }
+spec:
+  podSelector: { matchLabels: { app: notifications } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ ipBlock: { cidr: 0.0.0.0/0, except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16] } }]
+      ports: [{ port: 465 }]

@@ -86,12 +86,13 @@ export async function makeTokens() {
   return { sign, verifier };
 }
 
-export async function makeApp(upstreamUrl: string, verifier: TokenVerifier): Promise<INestApplication> {
+export async function makeApp(upstreamUrl: string, verifier: TokenVerifier, env: Record<string, string> = {}): Promise<INestApplication> {
   const config = loadConfig({
     NODE_ENV: 'test',
     GATEWAY_URL: upstreamUrl,
     BOOKING_API_URL: upstreamUrl,
     PAYMENTS_CLIENT_SECRET: SERVICE_SECRET,
+    ...env,
   });
   const app = await createApp(config, { verifier });
   await app.init();

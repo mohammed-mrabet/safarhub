@@ -29,7 +29,8 @@ function parse(body: Buffer): Envelope | null {
 /**
  * Saga compensation: booking events that call for a refund.
  *  - booking.cancelled         → refund `refundAmount` of the payment (cancellation policy applied by the booking API);
- *  - booking.payment_rejected  → refund the whole payment (it arrived for a booking that had expired).
+ *  - booking.payment_rejected  → refund the whole payment (it arrived for a booking that had expired);
+ *  - booking.expired           → cancel an unfinished Stripe PaymentIntent, so it can no longer be paid.
  * Kept separate from the AMQP plumbing so it can be tested without a broker.
  */
 export async function handleBookingEvent(payments: PaymentsService, body: Buffer, retries: number): Promise<Outcome> {
@@ -44,6 +45,9 @@ export async function handleBookingEvent(payments: PaymentsService, body: Buffer
     } else if (event.type === 'booking.payment_rejected') {
       if (typeof p.paymentId !== 'string' || typeof p.amount !== 'number') return 'dead-letter';
       await payments.refund(event.eventId, p.paymentId, p.amount, typeof p.reason === 'string' ? p.reason : 'payment_rejected');
+    } else if (event.type === 'booking.expired') {
+      if (typeof p.bookingId !== 'string') return 'dead-letter';
+      await payments.abandonPending(p.bookingId);
     }
     return 'ack';
   } catch {
@@ -86,7 +90,7 @@ export class BookingEventsConsumer implements OnModuleInit, OnModuleDestroy {
       await ch.assertQueue(`${QUEUE}.dlq`, { durable: true });
       await ch.bindQueue(`${QUEUE}.dlq`, DEAD_LETTER_EXCHANGE, '');
       await ch.assertQueue(QUEUE, { durable: true, deadLetterExchange: DEAD_LETTER_EXCHANGE });
-      for (const key of ['booking.cancelled', 'booking.payment_rejected']) await ch.bindQueue(QUEUE, EXCHANGE, key);
+      for (const key of ['booking.cancelled', 'booking.payment_rejected', 'booking.expired']) await ch.bindQueue(QUEUE, EXCHANGE, key);
       await ch.prefetch(10);
       await ch.consume(QUEUE, (msg) => msg && void this.onMessage(ch, msg));
       this.channel = ch;

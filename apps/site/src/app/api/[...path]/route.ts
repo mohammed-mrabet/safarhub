@@ -8,8 +8,8 @@ async function handle(request: Request, { params }: Context): Promise<Response> 
   const path = safeSegments((await params).path);
   if (path === null || path.startsWith('internal')) return new Response(null, { status: 404 });
   return forward(request, `/api/${path}`, {
-    requestHeaders: ['content-type', 'accept', 'accept-language', 'authorization', 'idempotency-key', 'user-agent', 'x-forwarded-for'],
-    responseHeaders: ['content-type', 'retry-after', 'x-request-id', 'cache-control', 'x-total-count'],
+    requestHeaders: ['content-type', 'accept', 'accept-language', 'authorization', 'idempotency-key', 'stripe-signature', 'user-agent', 'x-forwarded-for'],
+    responseHeaders: ['content-type', 'content-disposition', 'retry-after', 'x-request-id', 'cache-control', 'x-total-count'],
   });
 }
 

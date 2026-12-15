@@ -10,6 +10,7 @@
         "doctrine/doctrine-bundle": "^2.19",
         "doctrine/doctrine-migrations-bundle": "^3.7",
         "doctrine/orm": "^3.8",
+        "dompdf/dompdf": "^3.1",
         "egulias/email-validator": "^4.0",
         "firebase/php-jwt": "^7.3",
         "php-amqplib/php-amqplib": "^3.8",

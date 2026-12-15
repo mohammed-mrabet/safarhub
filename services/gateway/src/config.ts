@@ -30,7 +30,7 @@ export interface GatewayConfig {
   /** Demo partner and traveller accounts (demo stacks only), all with this password. */
   seedDemoPassword?: string;
   /** Machine clients: clientId -> SHA-256 of the secret (the secret itself is never kept). */
-  serviceClients: Record<string, { secretSha256: string; roles: ('SERVICE_PAYMENTS')[] }>;
+  serviceClients: Record<string, { secretSha256: string; roles: ('SERVICE_PAYMENTS' | 'SERVICE_REVIEWS')[] }>;
   maxBodyBytes: number;
 }
 
@@ -43,6 +43,8 @@ export function parseDuration(value: string): number {
   const unit = { s: 1, m: 60, h: 3600, d: 86400 }[m[2] as 's' | 'm' | 'h' | 'd'];
   return n * unit;
 }
+
+const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig {
   const mode = (env.NODE_ENV ?? 'development') as GatewayConfig['env'];
@@ -81,12 +83,13 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): GatewayConfig 
     seedDemoPassword: env.SEED_DEMO_PASSWORD || undefined,
     // JSON only, no file uploads: 64 KB is plenty.
     maxBodyBytes: Number(env.MAX_BODY_BYTES ?? 64 * 1024),
-    serviceClients: env.PAYMENTS_CLIENT_SECRET
-      ? { payments: { secretSha256: createHash('sha256').update(env.PAYMENTS_CLIENT_SECRET).digest('hex'), roles: ['SERVICE_PAYMENTS'] } }
-      : {},
+    serviceClients: {
+      ...(env.PAYMENTS_CLIENT_SECRET ? { payments: { secretSha256: sha256(env.PAYMENTS_CLIENT_SECRET), roles: ['SERVICE_PAYMENTS'] as const } } : {}),
+      ...(env.REVIEWS_CLIENT_SECRET ? { reviews: { secretSha256: sha256(env.REVIEWS_CLIENT_SECRET), roles: ['SERVICE_REVIEWS'] as const } } : {}),
+    } as GatewayConfig['serviceClients'],
   };
-  if (env.PAYMENTS_CLIENT_SECRET !== undefined && env.PAYMENTS_CLIENT_SECRET.length < 32) {
-    throw new Error('PAYMENTS_CLIENT_SECRET must be at least 32 characters');
+  for (const name of ['PAYMENTS_CLIENT_SECRET', 'REVIEWS_CLIENT_SECRET']) {
+    if (env[name] !== undefined && env[name]!.length < 32) throw new Error(`${name} must be at least 32 characters`);
   }
   if (cfg.seedDemoPassword !== undefined && cfg.seedDemoPassword.length < 12) {
     throw new Error('SEED_DEMO_PASSWORD must be at least 12 characters');

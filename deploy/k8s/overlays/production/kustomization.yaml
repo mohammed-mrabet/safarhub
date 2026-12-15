@@ -1,0 +1,39 @@
+# Production example: images from a registry, pinned by tag; secrets come from the
+# cluster (External Secrets, Sealed Secrets or the cloud secret manager), never from Git.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources: [../../base, ingress.yaml, egress.yaml]
+images:
+  - { name: safarhub-gateway, newName: ghcr.io/mohammed-mrabet/safarhub/gateway, newTag: "1.1.0" }
+  - { name: safarhub-booking-api, newName: ghcr.io/mohammed-mrabet/safarhub/booking-api, newTag: "1.1.0" }
+  - { name: safarhub-payments, newName: ghcr.io/mohammed-mrabet/safarhub/payments, newTag: "1.1.0" }
+  - { name: safarhub-reviews, newName: ghcr.io/mohammed-mrabet/safarhub/reviews, newTag: "1.1.0" }
+  - { name: safarhub-notifications, newName: ghcr.io/mohammed-mrabet/safarhub/notifications, newTag: "1.1.0" }
+  - { name: safarhub-extranet, newName: ghcr.io/mohammed-mrabet/safarhub/extranet, newTag: "1.1.0" }
+  - { name: safarhub-site, newName: ghcr.io/mohammed-mrabet/safarhub/site, newTag: "1.1.0" }
+patches:
+  # The bundled PostgreSQL/RabbitMQ are for dev: production uses managed services
+  # (point the DATABASE_URL / AMQP_URL host names at them).
+  - target: { kind: StatefulSet }
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: StatefulSet
+      metadata: { name: any }
+  # Mailpit catches e-mails in dev: production sends through a real SMTP relay.
+  - target: { kind: Deployment, name: mailpit }
+    patch: |-
+      $patch: delete
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: { name: mailpit }
+  - target: { kind: Deployment, name: notifications }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/3
+        value: { name: SMTP_URL, value: "smtps://smtp.example.com:465" }
+  - target: { kind: Deployment, name: gateway }
+    patch: |-
+      - op: replace
+        path: /spec/template/spec/containers/0/env/10
+        value: { name: CORS_ORIGINS, value: "https://partenaires.safarhub.example,https://safarhub.example" }

@@ -16,6 +16,7 @@ flowchart LR
     B["Réservations<br/>Symfony"]
     W["Workers Symfony<br/>outbox · paiements · expiration"]
     PAY["Paiement<br/>NestJS"]
+    R["Analyse des avis<br/>Python"]
     MQ[("RabbitMQ<br/>safarhub.events")]
     DB[("PostgreSQL<br/>gateway · booking · payments")]
     M["SMTP<br/>(Mailpit en local)"]
@@ -33,19 +34,25 @@ flowchart LR
   W -- "booking.*" --> MQ
   PAY -- "payment.*" --> MQ
   MQ -- "payment.succeeded" --> W
-  MQ -- "booking.cancelled, booking.payment_rejected" --> PAY
+  MQ -- "booking.cancelled, booking.payment_rejected, booking.expired" --> PAY
   MQ -- "booking.*, payment.refunded" --> N
+  MQ -- "review.submitted" --> R
+  R -. "jeton de service, analyse" .-> B
   N --> M
+  ST["Stripe<br/>(mode test, optionnel)"]
+  PAY -. "PaymentIntent, remboursements" .-> ST
+  ST -. "webhook signé" .-> G
 ```
 
 | Service | Rôle | Données |
 |---|---|---|
-| **Réservations** (Symfony) | Catalogue, inventaire par nuit (chambres) et par départ (excursions), réservations et leur cycle de vie, extranet | base `booking` |
+| **Réservations** (Symfony) | Catalogue, inventaire par nuit (chambres) et par départ (excursions), réservations et leur cycle de vie, codes promo, avis, favoris, factures PDF, RGPD, extranet | base `booking` |
 | **Passerelle** (NestJS) | Comptes, inscription des voyageurs, jetons, rôles, limitation du débit, routage | base `gateway` |
-| **Paiement** (NestJS) | Paiement par carte (prestataire simulé derrière une interface), idempotence, remboursements | base `payments` |
+| **Paiement** (NestJS) | Paiement par carte (prestataire simulé ou Stripe en mode test, derrière une interface), idempotence, remboursements, webhooks | base `payments` |
+| **Analyse des avis** (Python) | Tonalité et thèmes de chaque avis, en FR/EN/AR ([REVIEWS.md](REVIEWS.md)) | aucune (résultat stocké par le service de réservation) |
 | **Notifications** (NestJS) | E-mails au voyageur dans sa langue, notifications en temps réel aux partenaires | aucune |
-| **Site** (Next.js) | Recherche, fiches, tunnel de réservation et de paiement, compte voyageur | — |
-| **Extranet** (Vue 3) | Tarifs et disponibilités, réservations, arrivées et départs, excursions | — |
+| **Site** (Next.js) | Recherche, fiches et avis, tunnel de réservation et de paiement (code promo, Stripe), compte voyageur (factures, avis, favoris, mes données) | — |
+| **Extranet** (Vue 3) | Tarifs et disponibilités, réservations, arrivées et départs, excursions, avis analysés, codes promo | — |
 
 ## Cycle de vie d'une réservation
 
@@ -116,8 +123,17 @@ Le jeton d'un partenaire porte son organisation (`org`) ; chaque requête de l'e
 **8. Un site rendu côté serveur, une même origine.**
 Le site Next.js rend les pages côté serveur (référencement) et relaie `/api` et `/auth` vers la passerelle : le navigateur ne parle qu'à une seule origine (CSP `connect-src 'self'`), et le cookie de session reste `HttpOnly` et `SameSite=Strict`.
 
+**9. Codes promo sans course possible.**
+Un code s'applique par une mise à jour conditionnelle (`redemptions < max_redemptions`), comme l'inventaire, et une contrainte unique (code, voyageur) empêche un second usage. La réduction ne porte que sur l'hébergement, jamais sur la taxe de séjour. Si la réservation expire ou est annulée avant paiement, le code est rendu. Tous les codes invalides reçoivent la même réponse (on ne peut pas deviner lesquels existent).
+
+**10. L'IA dans un service à part.**
+L'analyse des avis tourne dans son propre service Python, alimenté par un événement. Elle peut être lente, tomber ou être remplacée par un modèle plus lourd sans toucher au parcours de réservation ; l'avis est publié tout de suite et l'analyse arrive ensuite. Le service de réservation valide ce qu'il reçoit (thèmes connus, scores bornés) : il fait confiance au service, pas aveuglément à son contenu.
+
+**11. RGPD par conception.**
+L'export réunit les données des deux services qui en détiennent (compte dans la passerelle, réservations, avis et favoris dans le service de réservation). La suppression demande le mot de passe, est refusée tant qu'un séjour est à venir, **anonymise** les réservations passées (les montants restent, pour la comptabilité) et signe les avis « Voyageur », puis supprime le compte et ses sessions.
+
 ## Ce qui viendrait ensuite
 
-- **Phase 2** : analyse des avis par IA (Python), Kubernetes, Prometheus et Grafana.
-- Brancher un vrai prestataire (Stripe, CMI) : la carte serait alors saisie dans un champ du prestataire et ne transiterait plus par nos serveurs.
-- Cache de la recherche (Redis) avec invalidation à chaque changement d'inventaire.
+- Cache de la recherche (Redis) avec invalidation à chaque changement d'inventaire, et limites de débit partagées pour plusieurs réplicas du service de réservation.
+- Un modèle entraîné pour les avis, comparé au modèle lexical sur le même jeu d'évaluation.
+- CMI (paiement marocain) derrière la même interface que Stripe.

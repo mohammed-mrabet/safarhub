@@ -161,7 +161,46 @@ const after = (await call('GET', calendarUri, { token: owner })).body.nights[0];
 check(won === 1 && refused === results.length - 1, `${results.length} simultaneous bookings for the last room: exactly 1 succeeds`);
 check(after.sold === after.allotment && after.available === 0, `no overbooking: sold ${after.sold} of ${after.allotment}`);
 
-// 8. Admin and observability basics
+// 8. Business features: promo code, invoice, favourites, review analysis, GDPR
+const promoHold = await call('POST', '/api/bookings/stays', { token: traveller, body: {
+  roomTypeId: room.id, checkIn: day(50), checkOut: day(52), adults: 2, guestName: 'Inès Voyageuse', guestEmail: email, locale: 'fr', promoCode: 'bienvenue10',
+} });
+check(promoHold.status === 201 && promoHold.body.promoCode === 'BIENVENUE10', 'the promo code BIENVENUE10 is accepted');
+check(promoHold.body.discount === Math.round(promoHold.body.subtotal * 0.1)
+  && promoHold.body.total === promoHold.body.subtotal - promoHold.body.discount + promoHold.body.touristTax, '10 % off the accommodation, not the tourist tax');
+check((await call('POST', '/api/bookings/stays', { token: traveller, body: {
+  roomTypeId: room.id, checkIn: day(60), checkOut: day(62), adults: 2, guestName: 'Inès Voyageuse', guestEmail: email, promoCode: 'BIENVENUE10',
+} })).status === 422, 'the same traveller cannot use the code twice');
+check((await pay(traveller, promoHold.body.id, `promo-${run}`)).body.amount === promoHold.body.total, 'the discounted total is what the card is charged');
+await waitFor(async () => (await call('GET', `/api/bookings/${promoHold.body.id}`, { token: traveller })).body.status === 'confirmed', 'discounted booking confirmed');
+const invoice = await call('GET', `/api/bookings/${promoHold.body.id}/invoice`, { token: traveller });
+check(invoice.status === 200 && String(invoice.body).startsWith('%PDF'), 'the traveller downloads a PDF invoice');
+check((await call('GET', `/api/bookings/${promoHold.body.id}/invoice`, { token: racers[0] })).status === 404, 'another traveller cannot get that invoice');
+
+check((await call('PUT', `/api/favorites/${riad.body.id}`, { token: traveller })).status === 204, 'a property is added to favourites');
+check((await call('GET', '/api/favorites', { token: traveller })).body.items.some((p) => p.id === riad.body.id), 'it is listed in the favourites');
+
+await waitFor(async () => {
+  const r = await call('GET', '/api/partner/reviews', { token: riads });
+  return r.status === 200 && r.body.items.length > 0 && r.body.items.every((x) => x.analysis !== null);
+}, 'reviews analysed');
+check(true, 'the seeded reviews were analysed by the reviews service (Python)');
+const insights = await call('GET', '/api/partner/reviews/insights', { token: riads });
+check(insights.status === 200 && Object.keys(insights.body.aspects).length > 0, `partner insights per theme (${Object.keys(insights.body.aspects).join(', ')})`);
+check((await call('GET', '/api/partner/reviews', { token: traveller })).status === 403, 'travellers cannot read the partner review analysis');
+
+const exported = await call('GET', '/api/account/export', { token: traveller });
+check(exported.status === 200 && exported.body.bookings.length === 2 && exported.body.favorites.length === 1, 'GDPR export lists bookings and favourites');
+const blocked = await call('DELETE', '/auth/me', { token: traveller, body: { password: 'long-travel-passphrase-2027' } });
+check(blocked.status === 409, 'the account cannot be deleted while a stay is still to come');
+await call('POST', `/api/bookings/${promoHold.body.id}/cancel`, { token: traveller, body: {} });
+check((await call('DELETE', '/auth/me', { token: traveller, body: { password: 'wrong-password-123' } })).status === 401, 'deleting the account asks for the password');
+check((await call('DELETE', '/auth/me', { token: traveller, body: { password: 'long-travel-passphrase-2027' } })).status === 204, 'the traveller deletes the account');
+check((await call('POST', '/auth/login', { body: { email, password: 'long-travel-passphrase-2027' } })).status === 401, 'the deleted account cannot sign in');
+const ownerView = await call('GET', `/api/partner/bookings/${promoHold.body.id}`, { token: owner });
+check(ownerView.body.guest.email !== email && ownerView.body.guest.name !== 'Inès Voyageuse', 'the partner now sees an anonymised booking');
+
+// 9. Admin and observability basics
 const admin = await login(ADMIN.email, ADMIN.password);
 const dash = await call('GET', '/api/partner/dashboard', { token: admin });
 check(dash.status === 200 && typeof dash.body.revenueThisMonth === 'number', 'the admin dashboard answers');

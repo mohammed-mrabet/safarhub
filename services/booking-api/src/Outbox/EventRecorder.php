@@ -6,6 +6,7 @@ namespace App\Outbox;
 
 use App\Entity\Booking;
 use App\Entity\OutboxMessage;
+use App\Entity\Review;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Clock\ClockInterface;
 
@@ -50,6 +51,20 @@ class EventRecorder
     public function statusChanged(Booking $b, string $from, string $to, string $actorId): void
     {
         $this->record('booking.status_changed', self::ref($b) + ['from' => $from, 'to' => $to, 'changedBy' => $actorId]);
+    }
+
+    /** The text goes to the analysis service; the traveller's name and e-mail do not. */
+    public function reviewSubmitted(Review $r): void
+    {
+        $this->record('review.submitted', [
+            'reviewId' => $r->getId()->toRfc4122(),
+            'orgId' => $r->getOrgId(),
+            'propertyId' => $r->getProperty()?->getId()->toRfc4122(),
+            'excursionId' => $r->getExcursion()?->getId()->toRfc4122(),
+            'rating' => $r->getRating(),
+            'comment' => $r->getComment(),
+            'locale' => $r->getLocale(),
+        ]);
     }
 
     /** @param array<string, mixed> $payload */

@@ -1,9 +1,10 @@
 import { ConflictException, Inject, Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { hash, verify, Algorithm } from '@node-rs/argon2';
-import { Repository } from 'typeorm';
+import { QueryFailedError, Repository } from 'typeorm';
 import { GATEWAY_CONFIG, GatewayConfig } from '../config';
 import type { Role } from '../security/keys.service';
+import { RefreshToken } from './refresh-token.entity';
 import { User } from './user.entity';
 
 /** OWASP-recommended Argon2id parameters (19 MiB, 2 iterations, 1 lane). */
@@ -56,15 +57,26 @@ export class UsersService implements OnApplicationBootstrap {
 
   async onApplicationBootstrap(): Promise<void> {
     const seed = this.config.seedAdmin;
-    if (seed && !(await this.findByEmail(seed.email))) {
-      await this.create({ email: seed.email, fullName: 'Administrator', password: seed.password, roles: ['ADMIN'] });
+    if (seed && (await this.seedOnce({ email: seed.email, fullName: 'Administrator', password: seed.password, roles: ['ADMIN'] }))) {
       this.logger.log(`Seeded administrator ${seed.email}`);
     }
     const demoPassword = this.config.seedDemoPassword;
     if (demoPassword) {
-      for (const demo of DEMO_USERS) {
-        if (!(await this.findByEmail(demo.email))) await this.create({ ...demo, password: demoPassword });
+      for (const demo of DEMO_USERS) await this.seedOnce({ ...demo, password: demoPassword });
+    }
+  }
+
+  /** Several gateway replicas start together: the first one creates the account, the others skip it. */
+  private async seedOnce(input: Parameters<UsersService['create']>[0]): Promise<boolean> {
+    if (await this.findByEmail(input.email)) return false;
+    try {
+      await this.create(input);
+      return true;
+    } catch (err) {
+      if (err instanceof ConflictException || (err instanceof QueryFailedError && /unique|23505/i.test(`${(err.driverError as { code?: string })?.code ?? ''} ${err.message}`))) {
+        return false;
       }
+      throw err;
     }
   }
 
@@ -95,6 +107,14 @@ export class UsersService implements OnApplicationBootstrap {
       lockedUntil: null,
     });
     return this.users.save(user);
+  }
+
+  /** GDPR erasure of the account itself (sessions go with it). */
+  async remove(id: string): Promise<void> {
+    await this.users.manager.transaction(async (tx) => {
+      await tx.delete(RefreshToken, { user: { id } });
+      await tx.delete(User, { id });
+    });
   }
 
   list(): Promise<User[]> {

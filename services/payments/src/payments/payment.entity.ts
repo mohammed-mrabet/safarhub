@@ -12,6 +12,7 @@ export type PaymentStatus = 'pending' | 'succeeded' | 'failed' | 'refunded' | 'p
 @Index('IDX_payments_one_per_booking', ['bookingId'], { unique: true, where: "status IN ('pending', 'succeeded')" })
 // Same Idempotency-Key from the same traveller = same attempt.
 @Index('IDX_payments_idempotency', ['customerId', 'idempotencyKey'], { unique: true })
+@Index('IDX_payments_provider_reference', ['providerReference'])
 export class Payment {
   @PrimaryColumn('varchar', { length: 40 })
   id: string;

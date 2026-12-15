@@ -2,6 +2,8 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { CityArt } from '@/components/CityArt';
+import { FavoriteButton } from '@/components/FavoriteButton';
+import { Reviews } from '@/components/Reviews';
 import { catalog, cleanQuery } from '@/lib/api';
 import { isLocale, Locale, t } from '@/lib/i18n';
 import { pricer } from '@/lib/prefs';
@@ -37,7 +39,11 @@ export default async function Property({ params, searchParams }: Props) {
             <span className="badge">{d.types[property.type] ?? property.type}</span>
             {property.stars ? <span className="muted small">{d.stars(property.stars)}</span> : null}
           </div>
-          <h1>{property.name}</h1>
+          <div className="row">
+            <h1 style={{ margin: 0 }}>{property.name}</h1>
+            <span className="spacer" />
+            <FavoriteButton locale={locale} propertyId={property.id} />
+          </div>
           <p className="muted">{property.address}</p>
           <p>{property.description}</p>
           <ul className="tags">{property.amenities.map((a) => <li key={a}>{d.amenities[a] ?? a}</li>)}</ul>
@@ -85,6 +91,8 @@ export default async function Property({ params, searchParams }: Props) {
               );
             })}
           </ul>
+
+          <Reviews locale={locale} block={property.reviews} />
         </article>
       </div>
     </div>

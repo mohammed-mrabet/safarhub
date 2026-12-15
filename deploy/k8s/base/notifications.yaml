@@ -1,0 +1,74 @@
+# E-mails (FR/EN/AR) and live updates (Socket.IO). One replica: rooms are in memory (a Redis adapter is needed to scale).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: notifications
+  labels: { app: notifications, app.kubernetes.io/component: notifications }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: notifications } }
+  template:
+    metadata:
+      labels: { app: notifications }
+      annotations:
+        # Scraped by a Prometheus in the "monitoring" namespace (allowed by the NetworkPolicies).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9464"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: notifications
+          image: safarhub-notifications:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 3002 }
+            - { name: metrics, containerPort: 9464 }
+          env:
+            # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_PASSWORD } }
+            - { name: NODE_ENV, value: "production" }
+            - { name: SMTP_URL, value: "smtp://mailpit:1025" }
+            - { name: MAIL_FROM, value: "SafarHub <no-reply@safarhub.local>" }
+            - { name: JWKS_URL, value: "http://gateway:3000/.well-known/jwks.json" }
+            - { name: CORS_ORIGINS, value: "http://localhost:8080,http://localhost:3001" }
+            - name: AMQP_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 3002 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 3002 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: notifications
+  labels: { app: notifications }
+spec:
+  selector: { app: notifications }
+  ports:
+    - { name: http, port: 3002, targetPort: http }
+    - { name: metrics, port: 9464, targetPort: metrics }

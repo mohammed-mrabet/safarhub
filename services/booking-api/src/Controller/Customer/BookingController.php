@@ -15,6 +15,7 @@ use App\Http\ApiException;
 use App\Http\Presenter;
 use App\Http\Query;
 use App\Repository\BookingRepository;
+use App\Review\ReviewService;
 use App\Security\ApiUser;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -34,6 +35,7 @@ final class BookingController
         private readonly BookingService $service,
         private readonly BookingRepository $bookings,
         private readonly EntityManagerInterface $em,
+        private readonly ReviewService $reviews,
         #[Autowire(service: 'limiter.booking_holds_per_customer')]
         private readonly RateLimiterFactoryInterface $holdLimiter,
     ) {
@@ -49,7 +51,7 @@ final class BookingController
         }
         $booking = $this->service->holdStay(
             $user, $type, new \DateTimeImmutable($in->checkIn), new \DateTimeImmutable($in->checkOut),
-            $in->units, $in->adults, $in->children, $in->guest($user), $in->requests(), $in->locale,
+            $in->units, $in->adults, $in->children, $in->guest($user), $in->requests(), $in->locale, $in->promoCode ?: null,
         );
 
         return new JsonResponse(Presenter::booking($booking, $in->locale), 201);
@@ -63,7 +65,7 @@ final class BookingController
         if (null === $departure) {
             throw new ApiException(404, 'This departure is not available.');
         }
-        $booking = $this->service->holdExcursion($user, $departure, $in->adults, $in->children, $in->guest($user), $in->requests(), $in->locale);
+        $booking = $this->service->holdExcursion($user, $departure, $in->adults, $in->children, $in->guest($user), $in->requests(), $in->locale, $in->promoCode ?: null);
 
         return new JsonResponse(Presenter::booking($booking, $in->locale), 201);
     }
@@ -72,9 +74,13 @@ final class BookingController
     public function mine(Request $request, #[CurrentUser] ApiUser $user): JsonResponse
     {
         $locale = Query::locale($request);
+        $reviews = $this->reviews->byBookingFor($user->getId());
 
         return new JsonResponse(['items' => array_map(
-            static fn (Booking $b) => Presenter::booking($b, $locale),
+            fn (Booking $b) => Presenter::booking($b, $locale) + [
+                'review' => isset($reviews[$b->getId()->toRfc4122()]) ? Presenter::review($reviews[$b->getId()->toRfc4122()]) : null,
+                'canReview' => !isset($reviews[$b->getId()->toRfc4122()]) && $this->reviews->isOpenForReview($b),
+            ],
             $this->bookings->forCustomer($user->getId()),
         )]);
     }

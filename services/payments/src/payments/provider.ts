@@ -21,9 +21,33 @@ export type DeclineCode = 'card_declined' | 'insufficient_funds' | 'expired_card
  */
 export interface PaymentProvider {
   readonly name: string;
+  /** 'direct': the card reaches this service (simulated mode only); 'intent': it is collected by the provider in the browser. */
+  readonly mode: 'direct' | 'intent';
   charge(card: Card, amount: number, currency: string, idempotencyKey: string): Promise<ChargeResult>;
   refund(reference: string, amount: number, idempotencyKey: string): Promise<{ reference: string }>;
 }
+
+export interface IntentState {
+  reference: string;
+  status: 'requires_payment_method' | 'requires_confirmation' | 'requires_action' | 'processing' | 'requires_capture' | 'canceled' | 'succeeded';
+  clientSecret: string | null;
+  amount: number;
+  currency: string;
+  brand: string | null;
+  last4: string | null;
+  failureCode: string | null;
+}
+
+/** Providers whose card form runs in the browser (Stripe Elements): the card never reaches SafarHub. */
+export interface IntentProvider extends PaymentProvider {
+  readonly mode: 'intent';
+  readonly publishableKey: string;
+  createIntent(amount: number, currency: string, metadata: Record<string, string>, idempotencyKey: string): Promise<IntentState>;
+  retrieveIntent(reference: string): Promise<IntentState>;
+  cancelIntent(reference: string): Promise<void>;
+}
+
+export const isIntentProvider = (p: PaymentProvider): p is IntentProvider => p.mode === 'intent';
 
 export const PAYMENT_PROVIDER = Symbol('PAYMENT_PROVIDER');
 
@@ -54,6 +78,7 @@ export function cardBrand(number: string): string {
  */
 export class SimulatedProvider implements PaymentProvider {
   readonly name = 'simulated';
+  readonly mode = 'direct' as const;
 
   static readonly TEST_CARDS: Record<string, DeclineCode | null> = {
     '4242424242424242': null,

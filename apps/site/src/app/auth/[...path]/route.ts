@@ -17,4 +17,4 @@ async function handle(request: Request, { params }: Context): Promise<Response> 
   });
 }
 
-export { handle as GET, handle as POST };
+export { handle as DELETE, handle as GET, handle as POST };

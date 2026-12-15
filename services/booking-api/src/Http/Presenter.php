@@ -10,7 +10,9 @@ use App\Entity\Departure;
 use App\Entity\Excursion;
 use App\Entity\Property;
 use App\Entity\RoomNight;
+use App\Entity\Review;
 use App\Entity\RoomType;
+use App\Entity\PromoCode;
 
 /**
  * Explicit output shapes. Entities are never serialized wholesale, so adding a
@@ -177,6 +179,8 @@ final class Presenter
             'guest' => ['name' => $b->getGuestName(), 'email' => $b->getGuestEmail(), 'phone' => $b->getGuestPhone()],
             'specialRequests' => $b->getSpecialRequests(),
             'subtotal' => $b->getSubtotal(),
+            'promoCode' => $b->getPromoCode(),
+            'discount' => $b->getDiscount(),
             'touristTax' => $b->getTouristTax(),
             'total' => $b->getTotal(),
             'currency' => 'MAD',
@@ -196,5 +200,48 @@ final class Presenter
         }
 
         return $data;
+    }
+
+    /** @return array<string, mixed> */
+    public static function review(Review $r, bool $forPartner = false): array
+    {
+        $data = [
+            'id' => $r->getId()->toRfc4122(),
+            'author' => $r->getAuthorName(),
+            'rating' => $r->getRating(),
+            'comment' => $r->getComment(),
+            'locale' => $r->getLocale(),
+            'createdAt' => $r->getCreatedAt()->format(\DATE_ATOM),
+            'reply' => $r->getPartnerReply(),
+            'repliedAt' => $r->getRepliedAt()?->format(\DATE_ATOM),
+        ];
+        if ($forPartner) {
+            $data += [
+                'status' => $r->getStatus(),
+                'bookingReference' => $r->getBooking()->getReference(),
+                'title' => $r->getBooking()->itemTitle('fr'),
+                'propertyId' => $r->getProperty()?->getId()->toRfc4122(),
+                'analysis' => $r->getAnalysis(),
+            ];
+        }
+
+        return $data;
+    }
+
+    /** @return array<string, mixed> */
+    public static function promoCode(PromoCode $c): array
+    {
+        return [
+            'id' => $c->getId()->toRfc4122(),
+            'code' => $c->getCode(),
+            'orgId' => $c->getOrgId(),
+            'percentOff' => $c->getPercentOff(),
+            'validFrom' => $c->getValidFrom()->format('Y-m-d'),
+            'validUntil' => $c->getValidUntil()->format('Y-m-d'),
+            'maxRedemptions' => $c->getMaxRedemptions(),
+            'redemptions' => $c->getRedemptions(),
+            'minNights' => $c->getMinNights(),
+            'active' => $c->isActive(),
+        ];
     }
 }

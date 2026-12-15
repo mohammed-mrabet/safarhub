@@ -15,7 +15,7 @@ import { GATEWAY_CONFIG, GatewayConfig } from '../config';
 /** ADMIN: platform team. PARTNER: a hotel or tour operator (with an organisation). CUSTOMER: a traveller. */
 export type Role = 'ADMIN' | 'PARTNER' | 'CUSTOMER';
 /** Roles of machine clients (OAuth2 client credentials), never given to people. */
-export type ServiceRole = 'SERVICE_PAYMENTS';
+export type ServiceRole = 'SERVICE_PAYMENTS' | 'SERVICE_REVIEWS';
 
 export interface AccessClaims extends JWTPayload {
   sub: string;

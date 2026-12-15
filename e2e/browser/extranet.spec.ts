@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { EXTRANET, DEMO_PASSWORD, partnerLogin } from './fixtures';
+import { EXTRANET, DEMO_PASSWORD, partnerLogin, RUN } from './fixtures';
 
 /**
  * One session per partner. Logging in before every test would hit the
@@ -50,10 +50,36 @@ test.describe('Partner extranet', () => {
 
   test('a booking opens with its details and the allowed actions', async () => {
     await page.getByRole('link', { name: 'Réservations' }).click();
-    await page.locator('tbody tr').first().click();
+    // A confirmed booking: earlier scenarios (smoke test) may have cancelled others.
+    await page.locator('tbody tr', { hasText: 'Confirmée' }).first().click();
     const dialog = page.getByRole('dialog', { name: 'Réservation' });
     await expect(dialog.getByText('Client')).toBeVisible();
     await expect(dialog.getByRole('button', { name: /Annuler \(remboursement intégral\)/ })).toBeVisible();
+    await expect(dialog.getByRole('button', { name: 'Facture PDF' })).toBeVisible();
     await dialog.getByRole('button', { name: 'Fermer' }).click();
+  });
+
+  test('reviews are analysed by theme and the partner can reply', async () => {
+    await page.getByRole('link', { name: 'Avis clients' }).click();
+    await expect(page.getByText('Note moyenne')).toBeVisible();
+    await expect(page.getByRole('table', { name: 'Mentions par thème' })).toBeVisible();
+    const review = page.locator('li.review').filter({ has: page.getByPlaceholder('Répondre publiquement…') }).first();
+    await expect(review.locator('.badge').first()).toHaveText(/Positif|Négatif|Mitigé|Neutre/);
+    await review.getByPlaceholder('Répondre publiquement…').fill('Merci pour votre retour, à bientôt !');
+    await review.getByRole('button', { name: 'Publier' }).click();
+    await expect(page.getByText(/Réponse publiée sous l’avis de/)).toBeVisible();
+  });
+
+  test('the partner creates a promo code', async () => {
+    const code = `PW${RUN.toUpperCase()}`;
+    await page.getByRole('link', { name: 'Codes promo' }).click();
+    await page.getByRole('button', { name: 'Nouveau code' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Nouveau code promo' });
+    await dialog.getByLabel('Code (4 à 32 lettres ou chiffres)').fill(code);
+    await dialog.getByLabel('Réduction (%)').fill('20');
+    await dialog.getByLabel('Au').fill(new Date(Date.now() + 90 * 86_400_000).toISOString().slice(0, 10));
+    await dialog.getByRole('button', { name: 'Créer' }).click();
+    await expect(page.getByText(`Code ${code} créé`)).toBeVisible();
+    await expect(page.getByRole('row', { name: new RegExp(code) })).toContainText('-20 %');
   });
 });

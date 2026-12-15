@@ -13,6 +13,8 @@ use App\Http\Pagination;
 use App\Http\Presenter;
 use App\Http\Query;
 use App\Repository\BookingRepository;
+use App\Controller\Customer\TravellerController;
+use App\Invoice\InvoiceRenderer;
 use App\Security\ApiUser;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -90,6 +92,17 @@ final class BookingController
         }
 
         return new JsonResponse(Presenter::booking($booking, 'fr', $this->transitions($booking), true));
+    }
+
+    #[Route('/bookings/{id}/invoice', methods: ['GET'])]
+    public function invoice(string $id, #[CurrentUser] ApiUser $user, InvoiceRenderer $invoices): \Symfony\Component\HttpFoundation\Response
+    {
+        $booking = $this->find($id, $user);
+        if (null === $booking->getPaidAt()) {
+            throw new ApiException(409, 'There is no invoice for an unpaid booking.');
+        }
+
+        return TravellerController::pdf($invoices->render($booking), $booking);
     }
 
     /** Today's arrivals and departures, occupancy of the next 30 nights, revenue of the month. */

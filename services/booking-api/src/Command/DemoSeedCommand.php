@@ -14,6 +14,9 @@ use App\Entity\Departure;
 use App\Entity\Excursion;
 use App\Entity\Guest;
 use App\Entity\Property;
+use App\Entity\PromoCode;
+use App\Entity\Review;
+use App\Outbox\EventRecorder;
 use App\Entity\RoomType;
 use App\Inventory\InventoryService;
 use Doctrine\ORM\EntityManagerInterface;
@@ -41,6 +44,7 @@ final class DemoSeedCommand
         private readonly InventoryService $inventory,
         private readonly BookingService $bookings,
         private readonly ClockInterface $clock,
+        private readonly EventRecorder $events,
         #[Autowire(service: 'state_machine.booking')]
         private readonly WorkflowInterface $workflow,
     ) {
@@ -105,6 +109,11 @@ final class DemoSeedCommand
         $this->em->flush();
 
         $count = $this->seedBookings($types, $departures, $today, $now);
+        $count += $this->seedPastStaysWithReviews($types, $today, $now);
+        // Platform-wide welcome code, and one code of the riads partner.
+        $this->em->persist(new PromoCode('BIENVENUE10', null, 10, $today, $today->modify('+1 year'), 1000));
+        $this->em->persist(new PromoCode('RIAD15', self::ORG_RIADS, 15, $today, $today->modify('+6 months'), 50, 2));
+        $this->em->flush();
         $io->success(\sprintf('%d properties, %d room types, %d excursions and %d bookings created (fictitious data).', \count(self::properties()), \count($types), \count(self::excursions()), $count));
 
         return Command::SUCCESS;
@@ -163,6 +172,57 @@ final class DemoSeedCommand
         $this->em->flush();
 
         return $count;
+    }
+
+    /**
+     * Completed stays of the past weeks, each with a review in the traveller's
+     * language. The reviews go through the outbox like real ones, so the
+     * analysis service processes them when it starts.
+     *
+     * @param list<RoomType> $types
+     */
+    private function seedPastStaysWithReviews(array $types, \DateTimeImmutable $today, \DateTimeImmutable $now): int
+    {
+        $count = 0;
+        foreach (self::reviews() as $i => [$typeIndex, $name, $locale, $rating, $comment]) {
+            $type = $types[$typeIndex];
+            $out = $today->modify('-'.(3 + 4 * $i).' days');
+            $in = $out->modify('-2 days');
+            $startsAt = (new \DateTimeImmutable($in->format('Y-m-d').' 14:00', new \DateTimeZone(BookingService::TIMEZONE)))->setTimezone(new \DateTimeZone('UTC'));
+            $price = $type->getBasePrice();
+            $booking = Booking::stay($type, $in, $out, 1, 2, 0, new Guest('demo-past-'.$i, $name, 'past'.$i.'@example.com', null),
+                2 * $price, $type->getProperty()->getTouristTaxPerAdultNight() * 4, ['nights' => [$in->format('Y-m-d') => $price, $in->modify('+1 day')->format('Y-m-d') => $price], 'units' => 1],
+                $startsAt, $startsAt, null, $startsAt->modify('-20 days'));
+            $booking->setLocale($locale);
+            $booking->markPaid(\sprintf('pay_demo_past_%02d', $i), $startsAt->modify('-20 days'));
+            foreach (['confirm', 'check_in', 'check_out'] as $transition) {
+                $this->workflow->apply($booking, $transition);
+            }
+            $this->em->persist($booking);
+            $review = new Review($booking, $type->getProperty(), null, $booking->getOrgId(), Review::publicName($name), $rating, $comment, $locale, $out->modify('+1 day 10:00'));
+            $this->em->persist($review);
+            $this->events->reviewSubmitted($review);
+            ++$count;
+        }
+        $this->em->flush();
+
+        return $count;
+    }
+
+    /** @return list<array{int, string, string, int, string}> [room type index, traveller, language, rating, comment] — all invented */
+    private static function reviews(): array
+    {
+        return [
+            [0, 'Claire Dubois', 'fr', 5, 'Riad magnifique et très propre. Le personnel est adorable et le petit-déjeuner sur la terrasse est délicieux. Emplacement idéal, à deux pas de la place.'],
+            [0, 'Tom Becker', 'en', 4, 'Beautiful riad and very friendly staff. Breakfast was great. The rooms are a bit noisy at night because of the call to prayer and the street.'],
+            [1, 'Sara El Idrissi', 'ar', 5, 'إقامة رائعة، الغرفة نظيفة جدا والموظفون لطفاء. الفطور لذيذ والموقع ممتاز.'],
+            [2, 'Julien Morel', 'fr', 2, 'Chambre sale à notre arrivée et climatisation bruyante. Le petit-déjeuner était correct mais trop cher pour la qualité.'],
+            [3, 'Hannah Lee', 'en', 3, 'Great location and helpful reception, but the room was small and not very clean. Breakfast was average.'],
+            [4, 'Mehdi Amrani', 'fr', 4, 'Très bon rapport qualité-prix. Accueil chaleureux, chambre confortable. Seul bémol : le bruit de la rue le matin.'],
+            [5, 'Laura Rossi', 'en', 5, 'Stunning views of the ocean, spotless room and a lovely breakfast. Excellent value for money.'],
+            [6, 'Youssef Benali', 'ar', 2, 'الغرفة غير نظيفة والضجيج كثير في الليل. الموظفون لطفاء لكن السعر مرتفع.'],
+            [8, 'Anne Martin', 'fr', 5, 'Une kasbah de rêve face aux dunes. Personnel aux petits soins, dîner excellent, literie très confortable.'],
+        ];
     }
 
     private function confirm(Booking $booking, \DateTimeImmutable $now, int $n): void

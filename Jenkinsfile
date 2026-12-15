@@ -77,6 +77,18 @@ pipeline {
           }
           post { always { junit allowEmptyResults: true, testResults: 'services/booking-api/phpunit.xml' } }
         }
+        stage('Reviews analysis (Python)') {
+          agent { docker { image 'python:3.13-slim'; reuseNode true } }
+          steps {
+            dir('services/reviews') {
+              sh 'pip install --no-cache-dir -r requirements-dev.txt pip-audit'
+              sh 'python -m pytest -q --junitxml=pytest.xml'
+              sh 'python -m reviews.benchmark'
+              sh 'pip-audit -r requirements.txt'
+            }
+          }
+          post { always { junit allowEmptyResults: true, testResults: 'services/reviews/pytest.xml' } }
+        }
         stage('Partner extranet (Vue.js)') {
           agent { docker { image "${NODE_IMAGE}"; reuseNode true } }
           steps {

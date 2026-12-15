@@ -1,0 +1,14 @@
+# Real Stripe payments in TEST mode (no real money). Usage:
+#   1. put your test keys in .env (STRIPE_SECRET_KEY=sk_test_..., STRIPE_PUBLISHABLE_KEY=pk_test_...)
+#   2. stripe listen --forward-to localhost:3001/api/payments/webhooks/stripe
+#      and copy the printed whsec_... into STRIPE_WEBHOOK_SECRET
+#   3. docker compose -f docker-compose.yml -f docker-compose.stripe.yml up -d
+services:
+  payments:
+    environment:
+      PAYMENT_PROVIDER: stripe
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY:?sk_test_... from the Stripe dashboard}
+      STRIPE_PUBLISHABLE_KEY: ${STRIPE_PUBLISHABLE_KEY:?pk_test_... from the Stripe dashboard}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET:?whsec_... printed by stripe listen}
+    # The payments service has to reach api.stripe.com: the internal network has no way out.
+    networks: [internal, edge]

@@ -1,0 +1,106 @@
+# Single entry point: authentication (RS256 + JWKS), rate limits, routing to the internal services.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gateway
+  labels: { app: gateway, app.kubernetes.io/component: api-gateway }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: gateway } }
+  template:
+    metadata:
+      labels: { app: gateway }
+      annotations:
+        # Scraped by a Prometheus in the "monitoring" namespace (allowed by the NetworkPolicies).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "9464"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: gateway
+          image: safarhub-gateway:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 3000 }
+            - { name: metrics, containerPort: 9464 }
+          env:
+            # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+            - name: GATEWAY_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: GATEWAY_DB_PASSWORD } }
+            - name: JWT_PRIVATE_KEY
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: JWT_PRIVATE_KEY } }
+            - name: SEED_ADMIN_EMAIL
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: SEED_ADMIN_EMAIL } }
+            - name: SEED_ADMIN_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: SEED_ADMIN_PASSWORD } }
+            - name: SEED_DEMO_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: SEED_DEMO_PASSWORD, optional: true } }
+            - name: PAYMENTS_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: PAYMENTS_CLIENT_SECRET } }
+            - name: REVIEWS_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: REVIEWS_CLIENT_SECRET } }
+            - { name: NODE_ENV, value: "production" }
+            - { name: BOOKING_API_URL, value: "http://booking-api:8000" }
+            - { name: PAYMENTS_API_URL, value: "http://payments:3004" }
+            - { name: CORS_ORIGINS, value: "http://localhost:8080,http://localhost:3001" }
+            - name: DATABASE_URL
+              value: postgres://gateway:$(GATEWAY_DB_PASSWORD)@postgres:5432/gateway
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 3000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 3000 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gateway
+  labels: { app: gateway }
+spec:
+  selector: { app: gateway }
+  ports:
+    - { name: http, port: 3000, targetPort: http }
+    - { name: metrics, port: 9464, targetPort: metrics }
+---
+# Stateless: scales on CPU (requires metrics-server in the cluster).
+# Note: login and register limits are counted per pod (in memory); behind N pods they are N times looser.
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: gateway
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: gateway }
+  minReplicas: 2
+  maxReplicas: 6
+  metrics:
+    - type: Resource
+      resource: { name: cpu, target: { type: Utilization, averageUtilization: 70 } }
+---
+# Keep at least one gateway during node drains and upgrades.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: gateway
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: gateway } }

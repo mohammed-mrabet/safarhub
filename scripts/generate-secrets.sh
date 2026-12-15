@@ -15,11 +15,12 @@ set_var() {
   fi
 }
 
-for key in POSTGRES_PASSWORD GATEWAY_DB_PASSWORD BOOKING_DB_PASSWORD PAYMENTS_DB_PASSWORD RABBITMQ_PASSWORD BOOKING_APP_SECRET PAYMENTS_CLIENT_SECRET; do
+for key in POSTGRES_PASSWORD GATEWAY_DB_PASSWORD BOOKING_DB_PASSWORD PAYMENTS_DB_PASSWORD RABBITMQ_PASSWORD BOOKING_APP_SECRET PAYMENTS_CLIENT_SECRET REVIEWS_CLIENT_SECRET; do
   set_var "$key" "$(rand)"
 done
 set_var SEED_ADMIN_PASSWORD "Admin-$(rand)"
 set_var SEED_DEMO_PASSWORD "Demo-$(rand)"
+set_var GRAFANA_PASSWORD "$(rand)"
 
 key=$(openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:3072 2>/dev/null | awk '{printf "%s\\\\n", $0}')
 set_var JWT_PRIVATE_KEY "\"${key}\""

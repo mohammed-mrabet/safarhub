@@ -1,0 +1,303 @@
+# Core booking API (Symfony / FrankenPHP). One replica: rate-limit counters are kept per pod (filesystem cache),
+# so scaling out first needs a shared store (Redis); see docs/KUBERNETES.md.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-api
+  labels: { app: booking-api, app.kubernetes.io/component: core }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: booking-api } }
+  template:
+    metadata:
+      labels: { app: booking-api }
+      annotations:
+        # Scraped by a Prometheus in the "monitoring" namespace (allowed by the NetworkPolicies).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 82
+        runAsGroup: 82
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: booking-api
+          image: safarhub-booking-api:latest
+          imagePullPolicy: IfNotPresent
+          command: ["sh", "-c", "php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration && exec frankenphp php-server --listen :8000 --root public/"]
+          ports:
+            - { name: http, containerPort: 8000 }
+          env:
+            # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+            - name: BOOKING_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_DB_PASSWORD } }
+            - name: BOOKING_APP_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_APP_SECRET } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_PASSWORD } }
+            - { name: APP_ENV, value: "prod" }
+            - { name: JWKS_URL, value: "http://gateway:3000/.well-known/jwks.json" }
+            - { name: HOLD_MINUTES, value: "15" }
+            - name: DATABASE_URL
+              value: postgresql://booking:$(BOOKING_DB_PASSWORD)@postgres:5432/booking?serverVersion=16&charset=utf8
+            - name: AMQP_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/%2f
+            - name: APP_SECRET
+              value: $(BOOKING_APP_SECRET)
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 192Mi }
+            limits: { cpu: 1, memory: 512Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 8000 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8000 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: booking-api
+  labels: { app: booking-api }
+spec:
+  selector: { app: booking-api }
+  ports:
+    - { name: http, port: 8000, targetPort: http }
+---
+# Transactional outbox → RabbitMQ.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-relay
+  labels: { app: booking-relay, app.kubernetes.io/component: worker }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: booking-relay } }
+  template:
+    metadata:
+      labels: { app: booking-relay }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 82
+        runAsGroup: 82
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: booking-relay
+          image: safarhub-booking-api:latest
+          imagePullPolicy: IfNotPresent
+          command: ["php", "bin/console", "app:outbox:relay"]
+          env:
+            # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+            - name: BOOKING_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_DB_PASSWORD } }
+            - name: BOOKING_APP_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_APP_SECRET } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_PASSWORD } }
+            - { name: APP_ENV, value: "prod" }
+            - { name: JWKS_URL, value: "http://gateway:3000/.well-known/jwks.json" }
+            - { name: HOLD_MINUTES, value: "15" }
+            - name: DATABASE_URL
+              value: postgresql://booking:$(BOOKING_DB_PASSWORD)@postgres:5432/booking?serverVersion=16&charset=utf8
+            - name: AMQP_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/%2f
+            - name: APP_SECRET
+              value: $(BOOKING_APP_SECRET)
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 20m, memory: 96Mi }
+            limits: { cpu: 300m, memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Saga: confirms bookings when payment.succeeded arrives.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-payments-consumer
+  labels: { app: booking-payments-consumer, app.kubernetes.io/component: worker }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: booking-payments-consumer } }
+  template:
+    metadata:
+      labels: { app: booking-payments-consumer }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 82
+        runAsGroup: 82
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: booking-payments-consumer
+          image: safarhub-booking-api:latest
+          imagePullPolicy: IfNotPresent
+          command: ["php", "bin/console", "app:payments:consume"]
+          env:
+            # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+            - name: BOOKING_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_DB_PASSWORD } }
+            - name: BOOKING_APP_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_APP_SECRET } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_PASSWORD } }
+            - { name: APP_ENV, value: "prod" }
+            - { name: JWKS_URL, value: "http://gateway:3000/.well-known/jwks.json" }
+            - { name: HOLD_MINUTES, value: "15" }
+            - name: DATABASE_URL
+              value: postgresql://booking:$(BOOKING_DB_PASSWORD)@postgres:5432/booking?serverVersion=16&charset=utf8
+            - name: AMQP_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/%2f
+            - name: APP_SECRET
+              value: $(BOOKING_APP_SECRET)
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 20m, memory: 96Mi }
+            limits: { cpu: 300m, memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Releases rooms and seats of holds that ran out.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: booking-hold-expirer
+  labels: { app: booking-hold-expirer, app.kubernetes.io/component: worker }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: booking-hold-expirer } }
+  template:
+    metadata:
+      labels: { app: booking-hold-expirer }
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 82
+        runAsGroup: 82
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: booking-hold-expirer
+          image: safarhub-booking-api:latest
+          imagePullPolicy: IfNotPresent
+          command: ["php", "bin/console", "app:holds:expire", "--loop", "--every=30"]
+          env:
+            # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+            - name: BOOKING_DB_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_DB_PASSWORD } }
+            - name: BOOKING_APP_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_APP_SECRET } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_PASSWORD } }
+            - { name: APP_ENV, value: "prod" }
+            - { name: JWKS_URL, value: "http://gateway:3000/.well-known/jwks.json" }
+            - { name: HOLD_MINUTES, value: "15" }
+            - name: DATABASE_URL
+              value: postgresql://booking:$(BOOKING_DB_PASSWORD)@postgres:5432/booking?serverVersion=16&charset=utf8
+            - name: AMQP_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/%2f
+            - name: APP_SECRET
+              value: $(BOOKING_APP_SECRET)
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: false
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 20m, memory: 96Mi }
+            limits: { cpu: 300m, memory: 256Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+# Keeps one year of inventory bookable (one row per room type and night).
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: booking-inventory-extend
+spec:
+  schedule: "17 3 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        metadata:
+          labels: { app: booking-inventory-extend }
+        spec:
+          restartPolicy: OnFailure
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 82
+            runAsGroup: 82
+            seccompProfile: { type: RuntimeDefault }
+          containers:
+            - name: inventory-extend
+              image: safarhub-booking-api:latest
+              imagePullPolicy: IfNotPresent
+              command: ["php", "bin/console", "app:inventory:extend"]
+              env:
+                # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+                - name: BOOKING_DB_PASSWORD
+                  valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_DB_PASSWORD } }
+                - name: BOOKING_APP_SECRET
+                  valueFrom: { secretKeyRef: { name: safarhub-secrets, key: BOOKING_APP_SECRET } }
+                - name: RABBITMQ_USER
+                  valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_USER } }
+                - name: RABBITMQ_PASSWORD
+                  valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_PASSWORD } }
+                - { name: APP_ENV, value: "prod" }
+                - { name: JWKS_URL, value: "http://gateway:3000/.well-known/jwks.json" }
+                - { name: HOLD_MINUTES, value: "15" }
+                - name: DATABASE_URL
+                  value: postgresql://booking:$(BOOKING_DB_PASSWORD)@postgres:5432/booking?serverVersion=16&charset=utf8
+                - name: AMQP_URL
+                  value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/%2f
+                - name: APP_SECRET
+                  value: $(BOOKING_APP_SECRET)
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities: { drop: [ALL] }
+              resources:
+                requests: { cpu: 20m, memory: 96Mi }
+                limits: { cpu: 500m, memory: 256Mi }

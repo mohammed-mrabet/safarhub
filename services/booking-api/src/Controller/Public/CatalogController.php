@@ -14,6 +14,8 @@ use App\Http\ApiException;
 use App\Http\Presenter;
 use App\Http\Query;
 use App\Inventory\AvailabilityQuery;
+use App\Entity\Review;
+use App\Review\ReviewService;
 use Doctrine\ORM\EntityManagerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -31,6 +33,7 @@ final class CatalogController
         private readonly AvailabilityQuery $availability,
         private readonly ClockInterface $clock,
         private readonly BookingService $bookings,
+        private readonly ReviewService $reviews,
         #[Autowire(service: 'limiter.search_per_ip')]
         private readonly RateLimiterFactoryInterface $searchLimiter,
     ) {
@@ -139,6 +142,7 @@ final class CatalogController
         }
 
         return $this->cached(new JsonResponse(Presenter::property($property, $locale, true) + [
+            'reviews' => $this->reviews->summary(['property' => $property]) + ['latest' => $this->latest(['property' => $property->getId()])],
             'checkIn' => $from?->format('Y-m-d'),
             'checkOut' => $to?->format('Y-m-d'),
             'roomTypes' => $rooms,
@@ -179,8 +183,42 @@ final class CatalogController
             ->getQuery()->getResult();
 
         return $this->cached(new JsonResponse(Presenter::excursion($excursion, $locale, true) + [
+            'reviews' => $this->reviews->summary(['excursion' => $excursion]) + ['latest' => $this->latest(['excursion' => $excursion->getId()])],
             'departures' => array_map(static fn (Departure $d) => Presenter::departure($d), $departures),
         ]));
+    }
+
+    #[Route('/properties/{slug}/reviews', methods: ['GET'], requirements: ['slug' => '[a-z0-9-]{3,120}'])]
+    public function propertyReviews(Request $request, string $slug): JsonResponse
+    {
+        $this->limit($request);
+        $property = $this->em->getRepository(Property::class)->findOneBy(['slug' => $slug, 'status' => PublicationStatus::Published]);
+        if (null === $property) {
+            throw new ApiException(404, 'Property not found.');
+        }
+        $page = Query::int($request, 'page', 1, 1, 200);
+
+        return $this->cached(new JsonResponse(['items' => $this->latest(['property' => $property->getId()], 10, ($page - 1) * 10), 'page' => $page]));
+    }
+
+    /**
+     * @param array<string, \Symfony\Component\Uid\Uuid> $scope
+     *
+     * @return list<array<string, mixed>>
+     */
+    private function latest(array $scope, int $limit = 5, int $offset = 0): array
+    {
+        $qb = $this->em->createQueryBuilder()->select('r')->from(Review::class, 'r')
+            ->where('r.status = :published')->setParameter('published', Review::PUBLISHED)
+            ->orderBy('r.createdAt', 'DESC')->setFirstResult($offset)->setMaxResults($limit);
+        foreach ($scope as $field => $id) {
+            $qb->andWhere("r.$field = :$field")->setParameter($field, $id, 'uuid');
+        }
+
+        /** @var list<Review> $reviews */
+        $reviews = $qb->getQuery()->getResult();
+
+        return array_map(static fn (Review $r) => Presenter::review($r), $reviews);
     }
 
     /** @return array{0: ?\DateTimeImmutable, 1: ?\DateTimeImmutable} */

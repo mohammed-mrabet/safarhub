@@ -13,17 +13,21 @@ import { BookingClient } from './payments/booking-client';
 import { Payment } from './payments/payment.entity';
 import { PaymentsController } from './payments/payments.controller';
 import { PaymentsService } from './payments/payments.service';
-import { PAYMENT_PROVIDER, SimulatedProvider } from './payments/provider';
+import { PAYMENT_PROVIDER, PaymentProvider, SimulatedProvider } from './payments/provider';
+import { StripeProvider } from './payments/stripe.provider';
+import { StripeWebhookController } from './payments/stripe-webhook.controller';
+import { WebhookEvent } from './payments/webhook-event.entity';
 import { Refund } from './payments/refund.entity';
 
 export interface Overrides {
   verifier?: TokenVerifier;
+  provider?: PaymentProvider;
 }
 
 @Module({})
 export class AppModule {
   static forRoot(config: PaymentsConfig, overrides: Overrides = {}): DynamicModule {
-    const entities = [Payment, Refund, OutboxEvent];
+    const entities = [Payment, Refund, OutboxEvent, WebhookEvent];
     return {
       module: AppModule,
       imports: [
@@ -44,14 +48,17 @@ export class AppModule {
         } as never),
         TypeOrmModule.forFeature(entities),
       ],
-      controllers: [PaymentsController, HealthController],
+      controllers: [PaymentsController, StripeWebhookController, HealthController],
       providers: [
         { provide: PAYMENTS_CONFIG, useValue: config },
         {
           provide: TOKEN_VERIFIER,
           useValue: overrides.verifier ?? new JwksTokenVerifier(`${config.gatewayUrl}/.well-known/jwks.json`, config.jwt.issuer, config.jwt.audience),
         },
-        { provide: PAYMENT_PROVIDER, useClass: SimulatedProvider },
+        {
+          provide: PAYMENT_PROVIDER,
+          useValue: overrides.provider ?? (config.provider === 'stripe' ? new StripeProvider(config.stripe!) : new SimulatedProvider()),
+        },
         { provide: EVENT_PUBLISHER, useClass: AmqpEventPublisher },
         TravellerGuard,
         BookingClient,

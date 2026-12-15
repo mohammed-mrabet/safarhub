@@ -9,6 +9,7 @@ import { UsersService } from '../src/users/users.service';
 
 export const ADMIN = { email: 'admin@safarhub.test', password: 'Admin-Passw0rd-2027' };
 export const PAYMENTS_SECRET = 'payments-secret-for-tests-0123456789abcdef';
+export const REVIEWS_SECRET = 'reviews-secret-for-tests-0123456789abcdef';
 export const PARTNER = { email: 'partner@safarhub.test', password: 'Partner-Pass-2027!' };
 
 export interface RecordedRequest {
@@ -19,14 +20,22 @@ export interface RecordedRequest {
 }
 
 /** A fake core API that records what the gateway forwards to it. */
-export async function startUpstream(): Promise<{ url: string; server: Server; received: RecordedRequest[] }> {
+export async function startUpstream(): Promise<{ url: string; server: Server; received: RecordedRequest[]; replies: Map<string, { status: number; body: unknown }> }> {
   const received: RecordedRequest[] = [];
+  /** Canned answers by "METHOD /path". */
+  const replies = new Map<string, { status: number; body: unknown }>();
   const server = createServer((req, res) => {
     const chunks: Buffer[] = [];
     req.on('data', (c: Buffer) => chunks.push(c));
     req.on('end', () => {
       received.push({ method: req.method!, url: req.url!, headers: req.headers, body: Buffer.concat(chunks) });
       res.setHeader('content-type', 'application/json');
+      const canned = replies.get(`${req.method} ${req.url}`);
+      if (canned) {
+        res.statusCode = canned.status;
+        res.end(JSON.stringify(canned.body));
+        return;
+      }
       res.setHeader('x-total-count', '1');
       res.setHeader('set-cookie', 'upstream=leak');
       res.setHeader('server', 'secret-upstream/1.0');
@@ -47,7 +56,7 @@ export async function startUpstream(): Promise<{ url: string; server: Server; re
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
-  return { url: `http://127.0.0.1:${port}`, server, received };
+  return { url: `http://127.0.0.1:${port}`, server, received, replies };
 }
 
 export async function makeApp(overrides: Partial<NodeJS.ProcessEnv> = {}): Promise<{
@@ -62,6 +71,7 @@ export async function makeApp(overrides: Partial<NodeJS.ProcessEnv> = {}): Promi
     BOOKING_API_URL: 'http://127.0.0.1:9',
     MAX_BODY_BYTES: String(64 * 1024),
     PAYMENTS_CLIENT_SECRET: PAYMENTS_SECRET,
+    REVIEWS_CLIENT_SECRET: REVIEWS_SECRET,
     ...overrides,
   });
   const app = await createApp(config);

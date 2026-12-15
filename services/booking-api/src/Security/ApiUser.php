@@ -13,11 +13,11 @@ use Symfony\Component\Security\Core\User\UserInterface;
  * - CUSTOMER: a traveller, sees only their own bookings;
  * - PARTNER: a hotel, riad or tour operator, limited to its organisation (`org` claim);
  * - ADMIN: the platform team;
- * - SERVICE_PAYMENTS: the payments service (machine account).
+ * - SERVICE_PAYMENTS, SERVICE_REVIEWS: the payments and review-analysis services (machine accounts).
  */
 final class ApiUser implements UserInterface
 {
-    public const ROLES = ['ADMIN', 'PARTNER', 'CUSTOMER', 'SERVICE_PAYMENTS'];
+    public const ROLES = ['ADMIN', 'PARTNER', 'CUSTOMER', 'SERVICE_PAYMENTS', 'SERVICE_REVIEWS'];
 
     /** @param list<string> $roles gateway roles, e.g. ["PARTNER"] */
     public function __construct(

@@ -13,6 +13,7 @@ use App\Http\ApiException;
 use App\Inventory\InventoryService;
 use App\Inventory\Unavailable;
 use App\Outbox\EventRecorder;
+use App\Promo\PromoService;
 use App\Repository\BookingRepository;
 use App\Security\ApiUser;
 use Doctrine\DBAL\LockMode;
@@ -41,6 +42,7 @@ final class BookingService
         private readonly InventoryService $inventory,
         private readonly EventRecorder $events,
         private readonly BookingRepository $bookings,
+        private readonly PromoService $promos,
         private readonly ClockInterface $clock,
         #[Autowire(service: 'state_machine.booking')]
         private readonly WorkflowInterface $workflow,
@@ -49,7 +51,7 @@ final class BookingService
     ) {
     }
 
-    public function holdStay(ApiUser $customer, RoomType $type, \DateTimeImmutable $checkIn, \DateTimeImmutable $checkOut, int $units, int $adults, int $children, Guest $guest, ?string $requests, string $locale): Booking
+    public function holdStay(ApiUser $customer, RoomType $type, \DateTimeImmutable $checkIn, \DateTimeImmutable $checkOut, int $units, int $adults, int $children, Guest $guest, ?string $requests, string $locale, ?string $promoCode = null): Booking
     {
         $property = $type->getProperty();
         if (!$property->isPublished() || !$type->isActive()) {
@@ -85,7 +87,7 @@ final class BookingService
         $startsAt = new \DateTimeImmutable($checkIn->format('Y-m-d').' '.$property->getCheckInTime(), new \DateTimeZone(self::TIMEZONE));
         $startsAt = $startsAt->setTimezone(new \DateTimeZone('UTC'));
 
-        return $this->em->wrapInTransaction(function () use ($type, $checkIn, $checkOut, $units, $adults, $children, $guest, $requests, $locale, $nights, $startsAt, $now, $property): Booking {
+        return $this->em->wrapInTransaction(function () use ($type, $checkIn, $checkOut, $units, $adults, $children, $guest, $requests, $locale, $nights, $startsAt, $now, $property, $promoCode): Booking {
             try {
                 $prices = $this->inventory->holdRooms($type, $checkIn, $checkOut, $units);
             } catch (Unavailable) {
@@ -100,13 +102,16 @@ final class BookingService
             );
             $booking->setLocale($locale);
             $this->em->persist($booking);
+            if (null !== $promoCode) {
+                $this->promos->redeem($booking, $promoCode, $nights, $this->today());
+            }
             $this->em->flush();
 
             return $booking;
         });
     }
 
-    public function holdExcursion(ApiUser $customer, Departure $departure, int $adults, int $children, Guest $guest, ?string $requests, string $locale): Booking
+    public function holdExcursion(ApiUser $customer, Departure $departure, int $adults, int $children, Guest $guest, ?string $requests, string $locale, ?string $promoCode = null): Booking
     {
         $excursion = $departure->getExcursion();
         if (!$excursion->isPublished()) {
@@ -118,7 +123,7 @@ final class BookingService
         $this->checkHoldQuota($customer);
         $now = $this->clock->now();
 
-        return $this->em->wrapInTransaction(function () use ($departure, $excursion, $adults, $children, $guest, $requests, $locale, $now): Booking {
+        return $this->em->wrapInTransaction(function () use ($departure, $excursion, $adults, $children, $guest, $requests, $locale, $now, $promoCode): Booking {
             try {
                 $this->inventory->holdSeats($departure, $adults + $children, $now->modify(self::EXCURSION_CUTOFF));
             } catch (Unavailable) {
@@ -132,6 +137,9 @@ final class BookingService
             );
             $booking->setLocale($locale);
             $this->em->persist($booking);
+            if (null !== $promoCode) {
+                $this->promos->redeem($booking, $promoCode, 1, $this->today());
+            }
             $this->em->flush();
 
             return $booking;
@@ -197,6 +205,9 @@ final class BookingService
             }
             $refund = $this->refundQuote($booking, $actor);
             $this->release($booking);
+            if (null === $booking->getPaidAt()) {
+                $this->promos->release($booking); // nothing was bought: the code can be used again
+            }
             $this->workflow->apply($booking, 'cancel');
             $booking->markCancelled($this->clock->now(), $refund, $reason);
             $this->events->bookingCancelled($booking, $this->isTraveller($booking, $actor) ? 'traveller' : 'partner');
@@ -219,6 +230,7 @@ final class BookingService
                     return 0;
                 }
                 $this->release($booking);
+                $this->promos->release($booking);
                 $this->workflow->apply($booking, 'expire');
                 $booking->touch($this->clock->now());
                 $this->events->bookingExpired($booking);

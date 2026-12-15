@@ -3,7 +3,7 @@ import { decodeJwt } from 'jose';
 import { Server } from 'node:http';
 import request from 'supertest';
 import { loadConfig } from '../src/config';
-import { makeApp, PAYMENTS_SECRET, RecordedRequest, startUpstream } from './helpers';
+import { makeApp, PAYMENTS_SECRET, RecordedRequest, REVIEWS_SECRET, startUpstream } from './helpers';
 
 describe('Service accounts (OAuth2 client credentials)', () => {
   let app: INestApplication;
@@ -28,6 +28,13 @@ describe('Service accounts (OAuth2 client credentials)', () => {
     expect(claims.sub).toBe('svc:payments');
     expect(claims.roles).toEqual(['SERVICE_PAYMENTS']);
     expect((claims.exp as number) - (claims.iat as number)).toBe(300);
+  });
+
+  it('gives each service its own role, and one service cannot use another one\'s secret', async () => {
+    const reviews = decodeJwt((await token('reviews', REVIEWS_SECRET).expect(200)).body.accessToken);
+    expect(reviews).toMatchObject({ sub: 'svc:reviews', roles: ['SERVICE_REVIEWS'] });
+    await token('reviews', PAYMENTS_SECRET).expect(401);
+    await token('payments', REVIEWS_SECRET).expect(401);
   });
 
   it('refuses a wrong secret, an unknown client and prototype tricks with the same answer', async () => {

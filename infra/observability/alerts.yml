@@ -1,0 +1,70 @@
+groups:
+  - name: safarhub-reliability
+    rules:
+      - alert: ServiceDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "{{ $labels.job }} does not answer Prometheus"
+      - alert: OutboxStuck
+        expr: safarhub_outbox_lag_seconds > 120
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Booking events are not reaching RabbitMQ (oldest one waits for {{ $value }}s): confirmations and refunds are delayed"
+      - alert: OutboxFailing
+        expr: safarhub_outbox_failing > 0
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "{{ $value }} booking events keep failing to publish"
+      - alert: GatewayErrorRate
+        expr: sum(rate(http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(http_requests_total[5m])), 1) > 0.05
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 5% of gateway responses are 5xx"
+      - alert: GatewaySlow
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket[5m]))) > 1
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "p95 latency of the gateway above 1 s"
+      - alert: ReviewAnalysisFailing
+        expr: sum(rate(reviews_events_total{outcome="error"}[10m])) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "The reviews service keeps failing to store analyses (retries, then dead-letter queue)"
+      - alert: NotificationsFailing
+        expr: sum(rate(notifications_events_total{outcome=~"retry|dead-letter"}[10m])) > 0
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Booking e-mails are failing (SMTP?)"
+
+  - name: safarhub-security
+    rules:
+      - alert: RefreshTokenReuse
+        expr: increase(auth_refresh_token_reuse_total[10m]) > 0
+        labels: { severity: warning }
+        annotations:
+          summary: "A rotated refresh token was replayed: possible session theft (the session was revoked)"
+      - alert: LoginBruteForce
+        expr: sum(rate(auth_logins_total{outcome=~"invalid|locked"}[5m])) * 60 > 20
+        for: 5m
+        labels: { severity: warning }
+        annotations:
+          summary: "More than 20 failed logins per minute"
+      - alert: CardTesting
+        expr: sum(rate(payments_total{outcome!="succeeded"}[10m])) * 60 > 10
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "More than 10 declined payments per minute: someone may be testing stolen cards"
+      - alert: ForgedStripeWebhooks
+        expr: increase(payments_webhooks_total{outcome="bad_signature"}[10m]) > 5
+        labels: { severity: warning }
+        annotations:
+          summary: "Stripe webhooks with an invalid signature: wrong STRIPE_WEBHOOK_SECRET, or forged requests"

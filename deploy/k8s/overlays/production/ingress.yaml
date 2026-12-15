@@ -1,0 +1,21 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: safarhub
+  namespace: safarhub
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt
+    nginx.ingress.kubernetes.io/proxy-body-size: 64k
+spec:
+  ingressClassName: nginx
+  tls:
+    - hosts: [safarhub.example, partenaires.safarhub.example]
+      secretName: safarhub-tls
+  rules:
+    # Travellers' site; Stripe's webhook (/api/payments/webhooks/stripe) also arrives here.
+    - host: safarhub.example
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: site, port: { number: 3001 } } } }]
+    - host: partenaires.safarhub.example
+      http:
+        paths: [{ path: /, pathType: Prefix, backend: { service: { name: extranet, port: { number: 8080 } } } }]

@@ -10,6 +10,8 @@ export const router = createRouter({
     { path: '/tarifs', component: () => import('./views/RatesView.vue') },
     { path: '/etablissements', component: () => import('./views/PropertiesView.vue') },
     { path: '/excursions', component: () => import('./views/ExcursionsView.vue') },
+    { path: '/avis', component: () => import('./views/ReviewsView.vue') },
+    { path: '/codes-promo', component: () => import('./views/PromoCodesView.vue') },
     { path: '/:pathMatch(.*)*', redirect: '/' },
   ],
 });

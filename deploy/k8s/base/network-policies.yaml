@@ -1,0 +1,133 @@
+# Zero trust inside the namespace: nothing is reachable unless allowed below.
+# Mirrors the "internal" network of docker-compose, at pod level.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: default-deny-ingress }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# Entry points: the two front ends accept traffic from anywhere (ingress controller, port-forward).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: frontends-public }
+spec:
+  podSelector:
+    matchExpressions: [{ key: app, operator: In, values: [extranet, site] }]
+  policyTypes: [Ingress]
+  ingress: [{}]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: gateway }
+spec:
+  podSelector: { matchLabels: { app: gateway } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                # front ends (proxy), JWKS readers, service accounts (client credentials)
+                values: [extranet, site, booking-api, booking-relay, booking-payments-consumer, booking-hold-expirer, booking-inventory-extend, notifications, payments, reviews]
+      ports: [{ port: 3000 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 9464 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: booking-api }
+spec:
+  podSelector: { matchLabels: { app: booking-api } }
+  policyTypes: [Ingress]
+  ingress:
+    # Only the gateway (public and partner API) and the two services with a machine account.
+    - from:
+        - podSelector:
+            matchExpressions: [{ key: app, operator: In, values: [gateway, payments, reviews] }]
+      ports: [{ port: 8000 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 8000 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: payments }
+spec:
+  podSelector: { matchLabels: { app: payments } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: gateway } } }]
+      ports: [{ port: 3004 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 9464 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: notifications }
+spec:
+  podSelector: { matchLabels: { app: notifications } }
+  policyTypes: [Ingress]
+  ingress:
+    # Browsers reach the WebSocket through the extranet's nginx.
+    - from: [{ podSelector: { matchLabels: { app: extranet } } }]
+      ports: [{ port: 3002 }]
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 9464 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: reviews }
+spec:
+  podSelector: { matchLabels: { app: reviews } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: monitoring } }
+      ports: [{ port: 8002 }]
+---
+# Databases: each one only from the services that own data in it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: postgres }
+spec:
+  podSelector: { matchLabels: { app: postgres } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [gateway, booking-api, booking-relay, booking-payments-consumer, booking-hold-expirer, booking-inventory-extend, payments]
+      ports: [{ port: 5432 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: rabbitmq }
+spec:
+  podSelector: { matchLabels: { app: rabbitmq } }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - key: app
+                operator: In
+                values: [booking-api, booking-relay, booking-payments-consumer, payments, reviews, notifications]
+      ports: [{ port: 5672 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: mailpit }
+spec:
+  podSelector: { matchLabels: { app: mailpit } }
+  policyTypes: [Ingress]
+  ingress:
+    - from: [{ podSelector: { matchLabels: { app: notifications } } }]
+      ports: [{ port: 1025 }]
+    - ports: [{ port: 8025 }]   # web UI (dev / CI only)

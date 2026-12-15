@@ -70,6 +70,17 @@ describe('Gateway routing and hardening (e2e)', () => {
       await request(server).get('/api/payments/abc').set('Authorization', `Bearer ${accessToken}`).expect(200);
       expect(payments.received.map((r) => `${r.method} ${r.url}`)).toEqual(['POST /api/payments', 'GET /api/payments/abc']);
       expect(upstream.received.filter((r) => r.url.startsWith('/api/payments'))).toHaveLength(0);
+
+      // Stripe calls the webhook without a token: the exact bytes and the signature reach the payments service.
+      const raw = '{"id":"evt_1",  "type":"payment_intent.succeeded"}';
+      await request(server).post('/api/payments/webhooks/stripe').set('Content-Type', 'application/json').set('Stripe-Signature', 't=1,v1=abc').send(raw).expect(200);
+      const hook = payments.received.at(-1)!;
+      expect(hook.url).toBe('/api/payments/webhooks/stripe');
+      expect(hook.body.toString()).toBe(raw);
+      expect(hook.headers['stripe-signature']).toBe('t=1,v1=abc');
+      // Only that one path is public.
+      await request(server).get('/api/payments/webhooks/stripe').expect(401);
+      await request(server).post('/api/payments/webhooks/other').expect(401);
     } finally {
       await routed.app.close();
       await new Promise((r) => payments.server.close(r));

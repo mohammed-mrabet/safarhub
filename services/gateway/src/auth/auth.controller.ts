@@ -1,7 +1,10 @@
 import {
+  BadGatewayException,
   BadRequestException,
   Body,
+  ConflictException,
   Controller,
+  Delete,
   ForbiddenException,
   Get,
   HttpCode,
@@ -9,13 +12,14 @@ import {
   Post,
   Req,
   Res,
+  UnauthorizedException,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import type { Request, Response } from 'express';
 import { GATEWAY_CONFIG, GatewayConfig } from '../config';
 import { toPublicUser, UsersService } from '../users/users.service';
 import { AuthService, TokenPair } from './auth.service';
-import { CreateUserDto, isCommonPassword, LoginDto, RegisterDto } from './dto';
+import { CreateUserDto, DeleteAccountDto, isCommonPassword, LoginDto, RegisterDto } from './dto';
 import { AuthenticatedRequest, Public, Roles } from './guards';
 
 export const REFRESH_COOKIE = 'sh_refresh';
@@ -78,6 +82,43 @@ export class AuthController {
     const user = await this.users.findById(req.user!.sub);
     if (!user || !user.active) throw new ForbiddenException('Account disabled');
     return toPublicUser(user);
+  }
+
+  /**
+   * GDPR erasure, for travellers. The password is asked again (a stolen access
+   * token alone cannot delete an account). The booking API anonymises the
+   * bookings first, with the traveller's own token, and refuses while a stay is
+   * still to come; then the account and its sessions are deleted.
+   */
+  @Roles('CUSTOMER')
+  @Throttle({ default: { limit: 5, ttl: 3_600_000 } })
+  @Delete('me')
+  @HttpCode(204)
+  async deleteMe(@Req() req: AuthenticatedRequest, @Body() dto: DeleteAccountDto, @Res({ passthrough: true }) res: Response): Promise<void> {
+    const user = await this.users.findById(req.user!.sub);
+    if (!user || !user.active) throw new ForbiddenException('Account disabled');
+    if (user.roles.some((r) => r !== 'CUSTOMER')) throw new ForbiddenException('Staff and partner accounts are closed by an administrator');
+    const check = await this.users.verifyCredentials(user.email, dto.password);
+    if (!check.ok) throw new UnauthorizedException('Wrong password');
+
+    let upstream: globalThis.Response;
+    try {
+      upstream = await fetch(`${this.config.bookingApiUrl}/api/account`, {
+        method: 'DELETE',
+        headers: { Authorization: req.headers.authorization!, Accept: 'application/json' },
+        signal: AbortSignal.timeout(15_000),
+      });
+    } catch {
+      throw new BadGatewayException('Booking service unavailable, nothing was deleted');
+    }
+    if (upstream.status === 409) {
+      const body = (await upstream.json().catch(() => ({}))) as { detail?: string; bookings?: string[] };
+      throw new ConflictException({ message: body.detail ?? 'Cancel your upcoming bookings first', bookings: body.bookings ?? [] });
+    }
+    if (!upstream.ok) throw new BadGatewayException('Booking service error, nothing was deleted');
+
+    await this.users.remove(user.id);
+    res.clearCookie(REFRESH_COOKIE, this.cookieOptions());
   }
 
   @Roles('ADMIN')

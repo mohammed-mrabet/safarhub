@@ -34,6 +34,7 @@ export interface PropertyDetails extends Omit<PropertySummary, 'fromPrice' | 'to
   checkIn: string | null;
   checkOut: string | null;
   roomTypes: RoomType[];
+  reviews?: ReviewBlock;
 }
 
 export interface Excursion {
@@ -49,6 +50,24 @@ export interface Excursion {
   description?: string;
   meetingPoint?: string;
   departures?: { id: string; startsAt: string; seatsLeft: number; status: string }[];
+  reviews?: ReviewBlock;
+}
+
+export interface PublicReview {
+  id: string;
+  author: string;
+  rating: number;
+  comment: string;
+  locale: string;
+  createdAt: string;
+  reply: string | null;
+}
+
+export interface ReviewBlock {
+  count: number;
+  average: number | null;
+  aspects: Record<string, { positive: number; negative: number; score: number }>;
+  latest: PublicReview[];
 }
 
 export interface Destination {

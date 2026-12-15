@@ -1,0 +1,72 @@
+# Review analysis (Python): review.submitted → sentiment and themes → booking API.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: reviews
+  labels: { app: reviews, app.kubernetes.io/component: ai }
+spec:
+  replicas: 1
+  selector: { matchLabels: { app: reviews } }
+  template:
+    metadata:
+      labels: { app: reviews }
+      annotations:
+        # Scraped by a Prometheus in the "monitoring" namespace (allowed by the NetworkPolicies).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8002"
+        prometheus.io/path: /metrics
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: reviews
+          image: safarhub-reviews:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - { name: http, containerPort: 8002 }
+          env:
+            # Only the secrets this service needs (least privilege); declared first so $(VAR) can use them.
+            - name: REVIEWS_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: REVIEWS_CLIENT_SECRET } }
+            - name: RABBITMQ_USER
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_USER } }
+            - name: RABBITMQ_PASSWORD
+              valueFrom: { secretKeyRef: { name: safarhub-secrets, key: RABBITMQ_PASSWORD } }
+            - { name: APP_ENV, value: "production" }
+            - { name: GATEWAY_URL, value: "http://gateway:3000" }
+            - { name: BOOKING_API_URL, value: "http://booking-api:8000" }
+            - name: AMQP_URL
+              value: amqp://$(RABBITMQ_USER):$(RABBITMQ_PASSWORD)@rabbitmq:5672/%2f
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 50m, memory: 96Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          readinessProbe:
+            httpGet: { path: /health, port: 8002 }
+            periodSeconds: 5
+          livenessProbe:
+            httpGet: { path: /health, port: 8002 }
+            initialDelaySeconds: 20
+            periodSeconds: 15
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: reviews
+  labels: { app: reviews }
+spec:
+  selector: { app: reviews }
+  ports:
+    - { name: http, port: 8002, targetPort: http }

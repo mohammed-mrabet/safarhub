@@ -46,3 +46,18 @@ export const formatDateTime = (iso: string) => dateTime.format(new Date(iso));
 export function when(b: { checkIn: string | null; checkOut: string | null; startsAt: string; nights: number }): string {
   return b.checkIn && b.checkOut ? `${formatDay(b.checkIn)} → ${formatDay(b.checkOut)} · ${b.nights} nuit${b.nights > 1 ? 's' : ''}` : formatDateTime(b.startsAt);
 }
+
+export const ASPECTS: Record<string, string> = {
+  cleanliness: 'Propreté', staff: 'Accueil', breakfast: 'Petit-déjeuner', location: 'Emplacement', noise: 'Calme / bruit',
+  value: 'Rapport qualité-prix', comfort: 'Confort', guide: 'Guide',
+};
+
+export const SENTIMENT: Record<string, string> = { positive: 'Positif', negative: 'Négatif', mixed: 'Mitigé', neutral: 'Neutre' };
+
+/** Themes worth acting on first: most negative mentions, then lowest score. */
+export function priorities(aspects: Record<string, { positive: number; negative: number; score: number }>): string[] {
+  return Object.entries(aspects)
+    .filter(([, a]) => a.negative > 0)
+    .sort(([, a], [, b]) => b.negative - a.negative || a.score - b.score)
+    .map(([name]) => name);
+}

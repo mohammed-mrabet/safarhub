@@ -19,6 +19,13 @@ export const refundsTotal = new Counter({
   registers: [registry],
 });
 
+export const webhooksTotal = new Counter({
+  name: 'payments_webhooks_total',
+  help: 'Provider webhooks received, by outcome (processed, duplicate, ignored, bad_signature)',
+  labelNames: ['outcome'],
+  registers: [registry],
+});
+
 /** Metrics on a separate internal port, never exposed through the gateway. */
 @Injectable()
 export class MetricsServer implements OnModuleInit, OnModuleDestroy {

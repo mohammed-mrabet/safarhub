@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays, grid, level, weekday } from '../src/domain/calendar';
-import { money, toCentimes, when } from '../src/domain/format';
+import { money, priorities, toCentimes, when } from '../src/domain/format';
 
 describe('rate calendar', () => {
   it('computes weekdays and pads the grid to start on Monday', () => {
@@ -34,5 +34,16 @@ describe('formatting', () => {
   it('describes stays and excursions', () => {
     expect(when({ checkIn: '2027-02-10', checkOut: '2027-02-12', startsAt: 'x', nights: 2 })).toMatch(/→.*2 nuits/);
     expect(when({ checkIn: null, checkOut: null, startsAt: '2027-02-10T08:00:00Z', nights: 0 })).toMatch(/2027/);
+  });
+});
+
+describe('review priorities', () => {
+  it('puts the themes with the most complaints first, then the worst score', () => {
+    expect(priorities({
+      staff: { positive: 9, negative: 0, score: 0.8 },
+      noise: { positive: 1, negative: 4, score: -0.4 },
+      breakfast: { positive: 2, negative: 2, score: -0.1 },
+      value: { positive: 0, negative: 2, score: -0.5 },
+    })).toEqual(['noise', 'value', 'breakfast']);
   });
 });

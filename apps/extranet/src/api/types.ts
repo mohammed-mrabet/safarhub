@@ -33,6 +33,8 @@ export interface Booking {
   total: number;
   cancellationPolicy: string;
   paidAt: string | null;
+  promoCode: string | null;
+  discount: number;
   refundAmount: number | null;
   cancelledAt: string | null;
   cancelReason: string | null;
@@ -126,4 +128,50 @@ export interface LiveNotification {
   status: string;
   title: string;
   message: string;
+}
+
+export type Sentiment = 'positive' | 'negative' | 'mixed' | 'neutral';
+
+export interface ReviewAnalysis {
+  language: string;
+  sentiment: number;
+  label: Sentiment;
+  aspects: Record<string, number>;
+  evidence: Record<string, string[]>;
+  model: string;
+}
+
+export interface PartnerReview {
+  id: string;
+  author: string;
+  rating: number;
+  comment: string;
+  locale: string;
+  createdAt: string;
+  reply: string | null;
+  repliedAt: string | null;
+  status: 'published' | 'hidden';
+  bookingReference: string;
+  title: string;
+  propertyId: string | null;
+  analysis: ReviewAnalysis | null;
+}
+
+export interface ReviewInsights {
+  count: number;
+  average: number | null;
+  aspects: Record<string, { positive: number; negative: number; score: number }>;
+}
+
+export interface PromoCode {
+  id: string;
+  code: string;
+  orgId: string | null;
+  percentOff: number;
+  validFrom: string;
+  validUntil: string;
+  maxRedemptions: number;
+  redemptions: number;
+  minNights: number;
+  active: boolean;
 }

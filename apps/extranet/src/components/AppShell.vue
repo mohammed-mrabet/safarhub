@@ -34,6 +34,8 @@ async function logout() {
         <RouterLink to="/tarifs" class="nav">Tarifs &amp; disponibilités</RouterLink>
         <RouterLink to="/etablissements" class="nav">Établissements</RouterLink>
         <RouterLink to="/excursions" class="nav">Excursions</RouterLink>
+        <RouterLink to="/avis" class="nav">Avis clients</RouterLink>
+        <RouterLink to="/codes-promo" class="nav">Codes promo</RouterLink>
       </nav>
       <div class="spacer" />
       <div class="me">

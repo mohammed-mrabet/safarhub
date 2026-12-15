@@ -1,5 +1,7 @@
 import type { Metadata } from 'next';
 import { MyBookings } from '@/components/MyBookings';
+import { MyData } from '@/components/MyData';
+import { MyFavorites } from '@/components/MyFavorites';
 import { isLocale, Locale, t } from '@/lib/i18n';
 import { pricer } from '@/lib/prefs';
 
@@ -17,7 +19,11 @@ export default async function Account({ params }: Props) {
   return (
     <div className="container" style={{ maxWidth: 860 }}>
       <h1 style={{ marginTop: 28 }}>{t(locale).account.title}</h1>
-      <MyBookings locale={locale} currency={currency} rates={rates} />
+      <div className="stack" style={{ gap: 32, marginBottom: 40 }}>
+        <MyBookings locale={locale} currency={currency} rates={rates} />
+        <MyFavorites locale={locale} />
+        <MyData locale={locale} />
+      </div>
     </div>
   );
 }

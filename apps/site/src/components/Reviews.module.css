@@ -1,0 +1,10 @@
+.head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+.score { font-size: 2rem; font-weight: 800; color: var(--majorelle); }
+.aspects { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px 20px; padding: 0; margin: 0; list-style: none; }
+.aspect { display: grid; grid-template-columns: 1fr auto; gap: 4px 8px; font-size: 0.9rem; }
+.bar { grid-column: 1 / -1; display: flex; height: 8px; border-radius: 4px; overflow: hidden; background: #efe8de; gap: 2px; }
+.pos { background: var(--green); border-radius: 4px; }
+.neg { background: var(--danger); border-radius: 4px; }
+.list { list-style: none; padding: 0; margin: 0; display: grid; gap: 12px; }
+.stars { color: #b7791f; letter-spacing: 1px; }
+.reply { margin: 8px 0 0; padding: 10px 12px; border-inline-start: 3px solid var(--majorelle); background: var(--majorelle-soft); border-radius: 8px; font-size: 0.92rem; }

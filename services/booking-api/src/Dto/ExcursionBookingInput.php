@@ -31,6 +31,8 @@ final class ExcursionBookingInput
         public readonly string $specialRequests = '',
         #[Assert\Choice(choices: ['fr', 'en', 'ar'])]
         public readonly string $locale = 'fr',
+        #[Assert\Regex(pattern: '/^[A-Za-z0-9]{3,32}$/', message: 'Invalid promo code.')]
+        public readonly ?string $promoCode = null,
     ) {
     }
 }

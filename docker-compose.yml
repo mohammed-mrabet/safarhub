@@ -23,6 +23,8 @@ networks:
 volumes:
   pgdata: {}
   rabbitmq: {}
+  prometheus: {}
+  grafana: {}
 
 services:
   postgres:
@@ -77,6 +79,7 @@ services:
       SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
       SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
       PAYMENTS_CLIENT_SECRET: ${PAYMENTS_CLIENT_SECRET:?run scripts/generate-secrets.sh}
+      REVIEWS_CLIENT_SECRET: ${REVIEWS_CLIENT_SECRET:?run scripts/generate-secrets.sh}
     depends_on:
       postgres: { condition: service_healthy }
     networks: [internal, edge]
@@ -144,11 +147,30 @@ services:
       BOOKING_API_URL: http://booking-api:8000
       PAYMENTS_CLIENT_SECRET: ${PAYMENTS_CLIENT_SECRET}
       AMQP_URL: amqp://${RABBITMQ_USER:-safarhub}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      # simulated (default) or stripe: see docker-compose.stripe.yml
+      PAYMENT_PROVIDER: simulated
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       booking-api: { condition: service_healthy }
     # Internal only: card data never transits through a publicly reachable container but the gateway.
+    networks: [internal]
+    read_only: true
+    tmpfs: [/tmp]
+
+  # Review analysis (Python): reads review.submitted, writes the analysis back to the booking API.
+  reviews:
+    build: ./services/reviews
+    <<: [*restart, *hardened]
+    environment:
+      APP_ENV: production
+      AMQP_URL: amqp://${RABBITMQ_USER:-safarhub}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
+      GATEWAY_URL: http://gateway:3000
+      BOOKING_API_URL: http://booking-api:8000
+      REVIEWS_CLIENT_SECRET: ${REVIEWS_CLIENT_SECRET}
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      booking-api: { condition: service_healthy }
     networks: [internal]
     read_only: true
     tmpfs: [/tmp]
@@ -190,3 +212,32 @@ services:
     ports: ["3001:3001"]
     depends_on: [gateway]
     networks: [edge]
+
+  # ---- Observability (optional): docker compose --profile observability up -d
+  #      Prometheus http://localhost:9090   Grafana http://localhost:3003 (admin / GRAFANA_PASSWORD)
+  prometheus:
+    image: prom/prometheus:v2.55.1
+    profiles: [observability]
+    <<: *restart
+    volumes:
+      - ./infra/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ./infra/observability/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus:/prometheus
+    networks: [internal, edge]
+    ports: ["127.0.0.1:9090:9090"]
+
+  grafana:
+    image: grafana/grafana:11.3.1
+    profiles: [observability]
+    <<: *restart
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_PASSWORD:-change-me}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+    volumes:
+      - ./infra/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./infra/observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana:/var/lib/grafana
+    depends_on: [prometheus]
+    networks: [edge]
+    ports: ["127.0.0.1:3003:3000"]

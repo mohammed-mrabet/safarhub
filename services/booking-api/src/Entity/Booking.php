@@ -72,6 +72,17 @@ class Booking
     #[ORM\Column(type: Types::DATETIME_IMMUTABLE)]
     private \DateTimeImmutable $updatedAt;
 
+    /** Promotion applied at booking time (the code as typed, and the amount taken off the subtotal). */
+    #[ORM\Column(length: 32, nullable: true)]
+    private ?string $promoCode = null;
+
+    #[ORM\Column(options: ['default' => 0])]
+    private int $discount = 0;
+
+    /** Set when the traveller's personal data was erased (GDPR); amounts are kept for accounting. */
+    #[ORM\Column(type: Types::DATETIME_IMMUTABLE, nullable: true)]
+    private ?\DateTimeImmutable $anonymizedAt = null;
+
     /** Language of the traveller (fr, en, ar): e-mails are sent in it. */
     #[ORM\Column(length: 2)]
     private string $locale = 'fr';
@@ -177,6 +188,41 @@ class Booking
         $this->refundAmount = $refundAmount;
         $this->cancelReason = mb_substr($reason, 0, 300);
         $this->updatedAt = $at;
+    }
+
+    /** Discount on the accommodation or excursion price only (never on the tourist tax). */
+    public function applyDiscount(string $code, int $amount): void
+    {
+        $amount = max(0, min($amount, $this->subtotal));
+        $this->promoCode = $code;
+        $this->discount = $amount;
+        $this->total = $this->subtotal - $amount + $this->touristTax;
+    }
+
+    public function getPromoCode(): ?string
+    {
+        return $this->promoCode;
+    }
+
+    public function getDiscount(): int
+    {
+        return $this->discount;
+    }
+
+    /** GDPR erasure: who travelled is forgotten, what was sold and paid stays (accounting duty). */
+    public function anonymize(\DateTimeImmutable $at): void
+    {
+        $this->guestName = 'Voyageur anonymisé';
+        $this->guestEmail = 'anonymized+'.substr($this->id->toRfc4122(), 0, 8).'@invalid.example';
+        $this->guestPhone = null;
+        $this->specialRequests = null;
+        $this->anonymizedAt = $at;
+        $this->updatedAt = $at;
+    }
+
+    public function isAnonymized(): bool
+    {
+        return null !== $this->anonymizedAt;
     }
 
     public function setLocale(string $locale): void

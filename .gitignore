@@ -10,3 +10,11 @@ phpunit.xml
 compose.log
 .DS_Store
 *.tsbuildinfo
+.venv/
+__pycache__/
+.pytest_cache/
+.coverage
+pytest.xml
+test-results/
+playwright-report/
+playwright-junit.xml

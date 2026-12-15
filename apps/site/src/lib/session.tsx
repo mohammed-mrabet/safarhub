@@ -41,8 +41,7 @@ export class ApiError extends Error {
   }
 }
 
-/** Calls the API with the access token, renewing it once if it expired. */
-export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function authorized(path: string, init: RequestInit = {}): Promise<Response> {
   const send = () =>
     fetch(path, {
       ...init,
@@ -51,6 +50,24 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
     });
   let res = await send();
   if (res.status === 401 && (await refresh())) res = await send();
+  return res;
+}
+
+/** Downloads a file the API only gives to the signed-in user (invoice, data export). */
+export async function download(path: string, filename: string): Promise<void> {
+  const res = await authorized(path, { headers: { Accept: '*/*' } });
+  if (!res.ok) throw new ApiError(res.status, await res.json().catch(() => null));
+  const url = URL.createObjectURL(await res.blob());
+  const a = Object.assign(document.createElement('a'), { href: url, download: filename });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
+
+/** Calls the API with the access token, renewing it once if it expired. */
+export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await authorized(path, init);
   const text = await res.text();
   const body = text ? JSON.parse(text) : null;
   if (!res.ok) throw new ApiError(res.status, body);
@@ -63,6 +80,8 @@ interface SessionValue {
   login(email: string, password: string): Promise<void>;
   register(fullName: string, email: string, password: string): Promise<void>;
   logout(): Promise<void>;
+  /** GDPR erasure (asks for the password again), then signs out. */
+  deleteAccount(password: string): Promise<void>;
 }
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -97,6 +116,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     ready,
     login: (email, password) => signIn('/auth/login', { email, password }),
     register: (fullName, email, password) => signIn('/auth/register', { fullName, email, password }),
+    async deleteAccount(password: string) {
+      await api('/auth/me', { method: 'DELETE', body: JSON.stringify({ password }) });
+      accessToken = null;
+      setUser(null);
+    },
     async logout() {
       await fetch('/auth/logout', { method: 'POST', headers: CSRF, credentials: 'same-origin' }).catch(() => undefined);
       accessToken = null;
