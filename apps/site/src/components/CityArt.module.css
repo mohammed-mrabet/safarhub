@@ -1,0 +1,9 @@
+.art { position: relative; height: 140px; border-radius: var(--radius) var(--radius) 0 0; overflow: hidden; }
+.tall { height: 220px; border-radius: var(--radius); }
+.pattern {
+  position: absolute; inset: 0; opacity: 0.25;
+  background-image: repeating-conic-gradient(from 45deg, #fff 0 25%, transparent 0 50%);
+  background-size: 34px 34px;
+  mask-image: linear-gradient(to top, transparent, #000);
+}
+.label { position: absolute; inset-inline-start: 16px; bottom: 12px; color: #fff; font-weight: 800; font-size: 1.4rem; text-shadow: 0 1px 8px rgba(0,0,0,0.35); }

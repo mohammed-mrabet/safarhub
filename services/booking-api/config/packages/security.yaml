@@ -1,0 +1,32 @@
+security:
+    providers:
+        # Users come from the verified token (JwtAuthenticator builds them): no lookup.
+        stateless_users:
+            id: App\Security\NullUserProvider
+
+    firewalls:
+        dev:
+            pattern: ^/(_profiler|_wdt)
+            security: false
+        public:
+            # Search and catalogue: no account needed. Protected by rate limits.
+            pattern: ^/api/public/
+            security: false
+        health:
+            pattern: ^/(health|metrics)$
+            security: false
+        api:
+            pattern: ^/api/
+            stateless: true
+            provider: stateless_users
+            custom_authenticators:
+                - App\Security\JwtAuthenticator
+            entry_point: App\Security\JwtAuthenticator
+
+    access_control:
+        # Service-to-service endpoints: machine accounts only (the gateway never relays them).
+        - { path: ^/api/internal/, roles: ROLE_SERVICE_PAYMENTS }
+        - { path: ^/api/partner/, roles: [ROLE_PARTNER, ROLE_ADMIN] }
+        - { path: ^/api/bookings, roles: ROLE_CUSTOMER }
+        # Anything else under /api is closed by default.
+        - { path: ^/api/, roles: ROLE_ADMIN }

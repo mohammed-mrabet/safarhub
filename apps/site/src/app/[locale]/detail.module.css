@@ -1,0 +1,10 @@
+.hero { margin-top: 24px; }
+.layout { margin-top: 24px; max-width: 860px; }
+.rooms { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 12px; }
+.room { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
+.roomPrice { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; text-align: end; }
+.dates { display: grid; grid-template-columns: repeat(3, 1fr) auto; gap: 12px; align-items: end; }
+.dates > p { grid-column: 1 / -1; margin: 0; }
+.departures { list-style: none; padding: 0; margin: 0; display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); }
+.departure { display: flex; justify-content: space-between; align-items: center; gap: 10px; }
+@media (max-width: 700px) { .dates { grid-template-columns: 1fr; } .roomPrice { align-items: flex-start; text-align: start; } }

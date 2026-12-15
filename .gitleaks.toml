@@ -1,0 +1,13 @@
+# gitleaks: default rules, minus the fake secrets that tests need on purpose.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Test fixtures and examples (no real secret)"
+paths = [
+  '''services/booking-api/\.env\.test''',
+  '''services/[^/]+/tests?/''',
+  '''apps/[^/]+/tests/''',
+  '''e2e/''',
+  '''\.env\.example''',
+]

@@ -1,0 +1,192 @@
+# SafarHub — full stack.  Usage:
+#   ./scripts/generate-secrets.sh && docker compose up -d --build
+#   docker compose exec -T booking-api php bin/console app:demo:seed
+#   Travellers' site: http://localhost:3001   Partner extranet: http://localhost:8080
+#   RabbitMQ UI: http://localhost:15672       Mailpit (e-mails): http://localhost:8025
+name: safarhub
+
+x-restart: &restart
+  restart: unless-stopped
+
+x-hardened: &hardened
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
+networks:
+  # Only the two front ends (and the developer consoles, on localhost) are published.
+  # The internal network has no route to the outside world: the booking API, the
+  # payments service and the databases cannot be reached (or reach out) directly.
+  edge: {}
+  internal:
+    internal: true
+
+volumes:
+  pgdata: {}
+  rabbitmq: {}
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    <<: *restart
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run scripts/generate-secrets.sh}
+      GATEWAY_DB_PASSWORD: ${GATEWAY_DB_PASSWORD:?}
+      BOOKING_DB_PASSWORD: ${BOOKING_DB_PASSWORD:?}
+      PAYMENTS_DB_PASSWORD: ${PAYMENTS_DB_PASSWORD:?}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/postgres/init.sql.tpl:/docker-entrypoint-initdb.d/init.sql.tpl:ro
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-init.sh:ro
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    <<: *restart
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-safarhub}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?}
+    volumes: [rabbitmq:/var/lib/rabbitmq]
+    networks: [internal, edge]
+    ports: ["127.0.0.1:15672:15672"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      retries: 20
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    <<: *restart
+    networks: [internal, edge]
+    ports: ["127.0.0.1:8025:8025"]
+
+  gateway:
+    build: ./services/gateway
+    <<: [*restart, *hardened]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://gateway:${GATEWAY_DB_PASSWORD}@postgres:5432/gateway
+      JWT_PRIVATE_KEY: ${JWT_PRIVATE_KEY:?run scripts/generate-secrets.sh}
+      BOOKING_API_URL: http://booking-api:8000
+      PAYMENTS_API_URL: http://payments:3004
+      CORS_ORIGINS: http://localhost:8080,http://localhost:3001
+      SEED_ADMIN_EMAIL: ${SEED_ADMIN_EMAIL}
+      SEED_ADMIN_PASSWORD: ${SEED_ADMIN_PASSWORD}
+      SEED_DEMO_PASSWORD: ${SEED_DEMO_PASSWORD:-}
+      PAYMENTS_CLIENT_SECRET: ${PAYMENTS_CLIENT_SECRET:?run scripts/generate-secrets.sh}
+    depends_on:
+      postgres: { condition: service_healthy }
+    networks: [internal, edge]
+    read_only: true
+    tmpfs: [/tmp]
+
+  booking-api:
+    build: ./services/booking-api
+    <<: [*restart, *hardened]
+    environment: &booking-env
+      APP_ENV: prod
+      SAFARHUB_DEMO: "1"   # allows app:demo:seed on this demo stack (never set in production)
+      APP_SECRET: ${BOOKING_APP_SECRET:?}
+      DATABASE_URL: postgresql://booking:${BOOKING_DB_PASSWORD}@postgres:5432/booking?serverVersion=16&charset=utf8
+      JWKS_URL: http://gateway:3000/.well-known/jwks.json
+      AMQP_URL: amqp://${RABBITMQ_USER:-safarhub}:${RABBITMQ_PASSWORD}@rabbitmq:5672/%2f
+      HOLD_MINUTES: "15"
+    # Schema migrations run before the server starts (idempotent).
+    command: ["sh", "-c", "php bin/console doctrine:migrations:migrate --no-interaction --allow-no-migration && exec frankenphp php-server --listen :8000 --root public/"]
+    depends_on:
+      postgres: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+    networks: [internal]
+
+  # Background workers of the booking API (same image, one process each).
+  booking-relay:
+    build: ./services/booking-api
+    <<: [*restart, *hardened]
+    environment: *booking-env
+    command: ["php", "bin/console", "app:outbox:relay"]
+    depends_on:
+      booking-api: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    networks: [internal]
+    healthcheck: { disable: true }
+
+  booking-payments-consumer:
+    build: ./services/booking-api
+    <<: [*restart, *hardened]
+    environment: *booking-env
+    command: ["php", "bin/console", "app:payments:consume"]
+    depends_on:
+      booking-api: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+    networks: [internal]
+    healthcheck: { disable: true }
+
+  booking-hold-expirer:
+    build: ./services/booking-api
+    <<: [*restart, *hardened]
+    environment: *booking-env
+    command: ["php", "bin/console", "app:holds:expire", "--loop", "--every=30"]
+    depends_on:
+      booking-api: { condition: service_healthy }
+    networks: [internal]
+    healthcheck: { disable: true }
+
+  payments:
+    build: ./services/payments
+    <<: [*restart, *hardened]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://payments:${PAYMENTS_DB_PASSWORD}@postgres:5432/payments
+      GATEWAY_URL: http://gateway:3000
+      BOOKING_API_URL: http://booking-api:8000
+      PAYMENTS_CLIENT_SECRET: ${PAYMENTS_CLIENT_SECRET}
+      AMQP_URL: amqp://${RABBITMQ_USER:-safarhub}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      booking-api: { condition: service_healthy }
+    # Internal only: card data never transits through a publicly reachable container but the gateway.
+    networks: [internal]
+    read_only: true
+    tmpfs: [/tmp]
+
+  notifications:
+    build: ./services/notifications
+    <<: [*restart, *hardened]
+    environment:
+      NODE_ENV: production
+      AMQP_URL: amqp://${RABBITMQ_USER:-safarhub}:${RABBITMQ_PASSWORD}@rabbitmq:5672
+      SMTP_URL: smtp://mailpit:1025
+      MAIL_FROM: SafarHub <no-reply@safarhub.local>
+      JWKS_URL: http://gateway:3000/.well-known/jwks.json
+      CORS_ORIGINS: http://localhost:8080,http://localhost:3001
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+      gateway: { condition: service_healthy }
+    networks: [internal, edge]
+    read_only: true
+
+  extranet:
+    build: ./apps/extranet
+    <<: *restart
+    ports: ["8080:8080"]
+    depends_on: [gateway, notifications]
+    networks: [edge]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: ["no-new-privileges:true"]
+
+  site:
+    build: ./apps/site
+    <<: [*restart, *hardened]
+    environment:
+      GATEWAY_INTERNAL_URL: http://gateway:3000
+      RATE_EUR_MAD: ${RATE_EUR_MAD:-11.02}
+      RATE_USD_MAD: ${RATE_USD_MAD:-9.92}
+      RATES_DATE: ${RATES_DATE:-2026-12-10}
+    ports: ["3001:3001"]
+    depends_on: [gateway]
+    networks: [edge]

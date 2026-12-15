@@ -1,0 +1,8 @@
+{
+    "description": "Static analysis, installed separately from the application dependencies: composer install -d tools/phpstan",
+    "require": {
+        "phpstan/phpstan": "^2.1",
+        "phpstan/phpstan-symfony": "^2.0",
+        "phpstan/phpstan-doctrine": "^2.0"
+    }
+}

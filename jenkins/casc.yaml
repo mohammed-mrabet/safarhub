@@ -1,0 +1,29 @@
+jenkins:
+  systemMessage: "SafarHub CI — configured as code (jenkins/casc.yaml)"
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users:
+        - id: "admin"
+          password: "${JENKINS_ADMIN_PASSWORD}"
+  authorizationStrategy:
+    loggedInUsersCanDoAnything:
+      allowAnonymousRead: false
+jobs:
+  - script: >
+      pipelineJob('safarhub') {
+        description('Build, test, scan and run the end-to-end scenario of SafarHub')
+        definition {
+          cpsScm {
+            scm {
+              git {
+                remote { url(System.getenv('SAFARHUB_REPO') ?: 'https://github.com/mohammed-mrabet/safarhub.git') }
+                branch('*/main')
+              }
+            }
+            scriptPath('Jenkinsfile')
+          }
+        }
+        triggers { scm('H/5 * * * *') }
+      }

@@ -1,0 +1,90 @@
+:root {
+  --sand: #fbf7f1;
+  --card: #ffffff;
+  --ink: #22201c;
+  --muted: #5c5650;
+  --line: #e7dfd3;
+  --terracotta: #a8461f;
+  --terracotta-soft: #f6e4da;
+  --majorelle: #2448a5;
+  --majorelle-soft: #e4eafb;
+  --green: #1f6b45;
+  --green-soft: #e1f2e8;
+  --danger: #a3261b;
+  --danger-soft: #fbe6e3;
+  --radius: 14px;
+  --shadow: 0 1px 2px rgba(34, 32, 28, 0.06), 0 6px 20px rgba(34, 32, 28, 0.06);
+  color-scheme: light;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body {
+  margin: 0;
+  background: var(--sand);
+  color: var(--ink);
+  font: 16px/1.55 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+}
+html[lang='ar'] body { font-family: 'Noto Naskh Arabic', 'Segoe UI', Tahoma, system-ui, sans-serif; font-size: 17px; }
+a { color: var(--majorelle); }
+a:hover { text-decoration-thickness: 2px; }
+h1, h2, h3 { line-height: 1.2; margin: 0 0 0.5em; letter-spacing: -0.01em; }
+h1 { font-size: clamp(1.8rem, 3.5vw, 2.6rem); }
+h2 { font-size: 1.45rem; }
+h3 { font-size: 1.1rem; }
+p { margin: 0 0 1em; }
+:focus-visible { outline: 3px solid var(--majorelle); outline-offset: 2px; border-radius: 4px; }
+
+.container { width: min(1120px, 100% - 32px); margin-inline: auto; }
+.muted { color: var(--muted); }
+.small { font-size: 0.875rem; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.row { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; }
+.spacer { flex: 1; }
+.grid { display: grid; gap: 20px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+
+/* Zellige-inspired band, drawn in CSS (no image). */
+.zellige {
+  background-color: var(--majorelle);
+  background-image:
+    repeating-conic-gradient(from 45deg, rgba(255,255,255,0.12) 0 25%, transparent 0 50%),
+    radial-gradient(circle at 50% 50%, rgba(255,255,255,0.18) 0 18%, transparent 19%);
+  background-size: 28px 28px, 28px 28px;
+}
+
+.card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); }
+.pad { padding: 20px; }
+.badge { display: inline-block; width: fit-content; padding: 2px 10px; border-radius: 999px; font-size: 0.8rem; font-weight: 600; background: var(--majorelle-soft); color: var(--majorelle); }
+.badge.ok { background: var(--green-soft); color: var(--green); }
+.badge.warn { background: var(--terracotta-soft); color: var(--terracotta); }
+.badge.bad { background: var(--danger-soft); color: var(--danger); }
+.tags { display: flex; flex-wrap: wrap; gap: 6px; padding: 0; margin: 0; list-style: none; }
+.tags li { font-size: 0.82rem; padding: 3px 10px; border-radius: 999px; background: #f2ece3; color: #4a443e; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  padding: 11px 18px; border-radius: 10px; border: 1px solid transparent;
+  font: inherit; font-weight: 600; cursor: pointer; text-decoration: none; white-space: nowrap;
+  background: var(--terracotta); color: #fff;
+}
+.btn:hover { filter: brightness(0.95); }
+.btn:disabled { opacity: 0.6; cursor: progress; }
+.btn.secondary { background: #fff; color: var(--ink); border-color: var(--line); }
+.btn.link { background: none; color: var(--majorelle); padding: 0; text-decoration: underline; }
+
+label { display: flex; flex-direction: column; gap: 4px; font-size: 0.9rem; font-weight: 600; }
+input, select, textarea {
+  font: inherit; padding: 10px 12px; border-radius: 10px; border: 1px solid #cfc5b6; background: #fff; color: var(--ink); min-width: 0;
+}
+textarea { min-height: 80px; resize: vertical; }
+.field-hint { font-weight: 400; font-size: 0.8rem; color: var(--muted); }
+.alert { padding: 12px 14px; border-radius: 10px; background: var(--danger-soft); color: var(--danger); font-weight: 600; }
+.notice { padding: 12px 14px; border-radius: 10px; background: var(--majorelle-soft); color: #1b347a; }
+.success { padding: 16px; border-radius: 12px; background: var(--green-soft); color: var(--green); }
+
+.price { font-weight: 700; font-size: 1.15rem; }
+.price small { font-weight: 400; color: var(--muted); font-size: 0.85rem; }
+.visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

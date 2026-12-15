@@ -1,0 +1,120 @@
+# Same checks as the Jenkinsfile, on GitHub's runners (gives the repository its CI badge).
+name: CI
+
+on:
+  push: { branches: [main] }
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node-services:
+    strategy:
+      matrix:
+        service: [gateway, payments, notifications]
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: 'services/${{ matrix.service }}' } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: 'services/${{ matrix.service }}/package-lock.json' }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:cov -- --ci
+      - run: npm audit --omit=dev --audit-level=high
+
+  booking-api:
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: services/booking-api } }
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: { POSTGRES_PASSWORD: ci }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with: { php-version: '8.3', extensions: 'pdo_pgsql, pdo_sqlite, intl, sockets', coverage: none, tools: composer:v2 }
+      - run: composer install --no-interaction --prefer-dist
+      - run: composer audit
+      - run: composer install -d tools/phpstan --no-interaction
+      - run: php bin/console cache:warmup --env=dev
+      - run: tools/phpstan/vendor/bin/phpstan analyse --no-progress
+      - name: Tests on SQLite
+        run: php bin/phpunit
+      - name: Tests on PostgreSQL 16
+        # In the test environment Doctrine appends "_test" to the database name.
+        run: |
+          php bin/console doctrine:database:create --env=test --if-not-exists --no-interaction
+          php bin/phpunit
+        env: { DATABASE_URL: 'postgresql://postgres:ci@127.0.0.1:5432/safarhub?serverVersion=16&charset=utf8' }
+      - name: Migrations match the mapping
+        env: { DATABASE_URL: 'postgresql://postgres:ci@127.0.0.1:5432/safarhub_schema?serverVersion=16&charset=utf8' }
+        run: |
+          php bin/console doctrine:database:create --no-interaction
+          php bin/console doctrine:migrations:migrate --no-interaction
+          php bin/console doctrine:schema:validate
+
+  front-ends:
+    strategy:
+      matrix:
+        app: [site, extranet]
+    runs-on: ubuntu-latest
+    defaults: { run: { working-directory: 'apps/${{ matrix.app }}' } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: 'apps/${{ matrix.app }}/package-lock.json' }
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+        env: { NEXT_TELEMETRY_DISABLED: 1 }
+
+  end-to-end:
+    needs: [node-services, booking-api, front-ends]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: bash ./scripts/generate-secrets.sh
+      - run: docker compose up -d --build --wait --wait-timeout 300
+      - name: Demo data (fictitious)
+        run: docker compose exec -T booking-api php bin/console app:demo:seed
+      - name: Booking scenario on the running stack (saga, refunds, concurrency)
+        run: |
+          # Run as the runner user so node_modules stays writable for the Playwright step.
+          docker run --rm --network safarhub_edge -v "$PWD/e2e:/e2e" -w /e2e \
+            --user "$(id -u):$(id -g)" -e HOME=/tmp \
+            -e GATEWAY_URL=http://gateway:3000 -e NOTIFICATIONS_URL=http://notifications:3002 \
+            -e BOOKING_API_URL=http://booking-api:8000 -e EXPECT_BOOKING_UNREACHABLE=1 -e MAILPIT_URL=http://mailpit:8025 \
+            -e ADMIN_EMAIL="$(grep ^SEED_ADMIN_EMAIL .env | cut -d= -f2)" \
+            -e ADMIN_PASSWORD="$(grep ^SEED_ADMIN_PASSWORD .env | cut -d= -f2)" \
+            -e DEMO_PASSWORD="$(grep ^SEED_DEMO_PASSWORD .env | cut -d= -f2)" \
+            node:22-alpine sh -c 'npm ci && node smoke.mjs'
+      - name: Browser tests (Playwright, Chromium)
+        working-directory: e2e
+        env:
+          SITE_URL: http://localhost:3001
+          EXTRANET_URL: http://localhost:8080
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          export DEMO_PASSWORD="$(grep ^SEED_DEMO_PASSWORD ../.env | cut -d= -f2)"
+          npx playwright test
+      - name: Playwright report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: e2e/playwright-report
+          if-no-files-found: ignore
+      - name: Service status and logs (on failure)
+        if: failure()
+        run: |
+          docker compose ps -a || true
+          docker compose logs --no-color --tail=80 || true

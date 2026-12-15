@@ -1,0 +1,9 @@
+.header { background: #fff; border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 10; }
+.bar { display: flex; align-items: center; gap: 20px; min-height: 64px; flex-wrap: wrap; padding-block: 8px; }
+.brand { display: flex; align-items: center; gap: 10px; text-decoration: none; color: var(--ink); font-weight: 800; font-size: 1.2rem; }
+.logo { width: 30px; height: 30px; border-radius: 8px; }
+.nav { display: flex; gap: 18px; }
+.nav a { color: var(--ink); text-decoration: none; font-weight: 600; }
+.nav a:hover { color: var(--terracotta); }
+.footer { margin-top: 64px; border-top: 1px solid var(--line); background: #fff; padding-block: 24px; font-size: 0.9rem; }
+.main { flex: 1; }

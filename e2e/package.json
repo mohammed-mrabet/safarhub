@@ -1,0 +1,17 @@
+{
+  "name": "@safarhub/e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end scenario on a running SafarHub stack: search, hold, pay, saga, notifications, cancellation, refund, concurrency",
+  "scripts": {
+    "smoke": "node smoke.mjs",
+    "browser": "playwright test"
+  },
+  "dependencies": {
+    "socket.io-client": "^4.8.1"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@playwright/test": "1.63.0"
+  }
+}

@@ -1,0 +1,12 @@
+/.env
+!.env.example
+node_modules/
+dist/
+coverage/
+.next/
+*.log
+junit.xml
+phpunit.xml
+compose.log
+.DS_Store
+*.tsbuildinfo

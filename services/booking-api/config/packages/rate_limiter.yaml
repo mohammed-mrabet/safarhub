@@ -1,0 +1,13 @@
+framework:
+    rate_limiter:
+        # Holds reserve real inventory for a few minutes: limit how many a single
+        # account can create, so nobody can "squat" a hotel's rooms with fake carts.
+        booking_holds_per_customer:
+            policy: sliding_window
+            limit: 10
+            interval: '1 hour'
+        # Public search, per client IP.
+        search_per_ip:
+            policy: sliding_window
+            limit: 300
+            interval: '5 minutes'

@@ -1,0 +1,7 @@
+vendor
+var
+tools/phpstan/vendor
+.env.local
+.env.*.local
+.phpunit.cache
+tests

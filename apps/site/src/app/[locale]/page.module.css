@@ -1,0 +1,8 @@
+.hero { color: #fff; padding-block: 56px 40px; }
+.heroInner { display: flex; flex-direction: column; gap: 14px; }
+.hero h1 { color: #fff; max-width: 22ch; background: #1d3a85; padding: 8px 14px; border-radius: 10px; width: fit-content; }
+.lead { max-width: 60ch; font-size: 1.1rem; background: #1d3a85; padding: 10px 14px; border-radius: 10px; width: fit-content; }
+.hero :global(.card) { color: var(--ink); }
+.sectionTitle { margin-top: 40px; }
+.dest { text-decoration: none; color: inherit; overflow: hidden; transition: transform 0.15s; }
+.dest:hover { transform: translateY(-2px); }

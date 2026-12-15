@@ -1,0 +1,21 @@
+framework:
+    workflows:
+        booking:
+            type: state_machine
+            audit_trail:
+                enabled: '%kernel.debug%'
+            marking_store:
+                type: method
+                property: status
+            supports:
+                - App\Entity\Booking
+            initial_marking: held
+            places: [held, confirmed, checked_in, completed, cancelled, expired, no_show]
+            transitions:
+                confirm:   { from: held,              to: confirmed }   # payment received
+                expire:    { from: held,              to: expired }     # hold ran out, inventory released
+                cancel:    { from: [held, confirmed], to: cancelled }
+                check_in:  { from: confirmed,         to: checked_in }  # stays
+                check_out: { from: checked_in,        to: completed }
+                complete:  { from: confirmed,         to: completed }   # excursions
+                no_show:   { from: confirmed,         to: no_show }

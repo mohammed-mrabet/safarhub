@@ -1,0 +1,28 @@
+# Local Jenkins:  JENKINS_ADMIN_PASSWORD=... docker compose -f jenkins/docker-compose.yml up -d --build
+# Then open http://localhost:8081 (user: admin).
+services:
+  jenkins:
+    build: .
+    ports: ["127.0.0.1:8081:8080"]
+    environment:
+      JENKINS_ADMIN_PASSWORD: ${JENKINS_ADMIN_PASSWORD:?set JENKINS_ADMIN_PASSWORD}
+      SAFARHUB_REPO: ${SAFARHUB_REPO:-https://github.com/mohammed-mrabet/safarhub.git}
+    volumes:
+      # Same path inside and outside the container: the pipeline starts sibling
+      # containers with `docker run -v "$PWD/...:..."`, and the host's Docker
+      # daemon resolves those paths on the host.
+      - ${JENKINS_HOME_DIR:-/var/jenkins_home}:/var/jenkins_home
+      # Lets the pipeline use the host's Docker. Convenient locally; on a shared
+      # server prefer dedicated build agents (this socket is root on the host).
+      - /var/run/docker.sock:/var/run/docker.sock
+    group_add: ["${DOCKER_GID:-999}"]
+
+  # Optional code-quality server: docker compose -f jenkins/docker-compose.yml --profile sonar up -d
+  sonarqube:
+    image: sonarqube:10-community
+    profiles: [sonar]
+    ports: ["127.0.0.1:9000:9000"]
+    volumes: [sonar_data:/opt/sonarqube/data]
+
+volumes:
+  sonar_data: {}
